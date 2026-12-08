@@ -1855,12 +1855,12 @@ class MemoryStore:
         # and no allowlist entry is needed.
         probe = """
             FROM edges e
-            JOIN memories ma ON ma.id = e.{side}
+            CROSS JOIN memories ma ON ma.id = e.{side}
               AND ma.tenant_id = ?
               AND ma.deleted_ms IS NULL AND ma.superseded_by IS NULL
               AND (? IS NULL OR ma.kind = ?)
               AND (? IS NULL OR ma.agent_id = ?)
-            JOIN memories mb ON mb.id = e.{other}
+            CROSS JOIN memories mb ON mb.id = e.{other}
               AND mb.tenant_id = ?
               AND mb.deleted_ms IS NULL AND mb.superseded_by IS NULL
               AND (? IS NULL OR mb.kind = ?)
@@ -1869,6 +1869,13 @@ class MemoryStore:
             ORDER BY a, b
             LIMIT ?
         """
+        # CROSS JOIN (not JOIN): pins the join order so SQLite probes `edges`
+        # by its PK / edges_dst index for the seed set first, then PK-lookups
+        # both memory endpoints. Plain JOIN let the planner start from the
+        # tenant memories scan and re-scan the dst side per seed -- measured
+        # 12.8 ms/probe on an empty graph at 1,200 memories (a full tenant
+        # scan per seed), which became the dominant recall cost once the leg
+        # shipped on by default. CROSS JOIN: 0.27 ms/probe, same rows.
         select = "SELECT e.{side} AS a, e.{other} AS b "
         try:
             for _level in range(depth):
