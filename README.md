@@ -108,6 +108,10 @@ omnidb-server tenant-key                     # generate one API key + the config
 omnidb-server doctor                         # environment health report as JSON (exit 4 on failure)
 omnidb-server init                           # create a home dir with a config template + sample memory
 omnidb-server skill export NAME out.zip      # bundle memories tagged metadata["skill"]=NAME
+omnidb-server skill import out.zip            # import a skill bundle zip
+omnidb-server skill list                      # list imported skills with memory counts
+omnidb-server query-log                       # recent query-log entries as JSON
+omnidb-server query-stats --hours 24          # aggregate the query log over a trailing window
 ```
 
 Multi-tenant `serve-http` maps a bearer key to a tenant (no tool takes a `tenant_id` argument);
@@ -158,6 +162,30 @@ at 100k the clustered-synthetic distribution is strongly pessimistic for graph A
 (tight clusters create hub structure), where quantized scoring + f32 rerank stays
 robust (0.90) but at full-scan cost (~120ms). Treat as a floor, not a forecast —
 re-run against your real corpus before drawing conclusions.
+
+### Cross-encoder second-stage study
+
+`bench/` also carries a held-out evaluation of whether a cross-encoder second stage
+helps, run query-disjoint with the split frozen before any model saw a query
+(`ce_study_split.py`), a resumable four-phase runner (`ce_study_runner.py`), and a
+fixed confirmatory family of 660 contrasts (5 rerankers × 11 first-stage variants
+× 3 windows × 4 corpora) with Holm correction (`ce_study_analyze.py`). The
+pool-oracle headroom analysis (`oracle_headroom_clustered.py`) uses a query-clustered
+bootstrap — queries resampled with replacement, so a query drawn k times contributes
+its rows k times — and reports the partial correlation of headroom with the
+reranker's per-query effect controlling base nDCG, which is the statistic the
+manuscript's mechanism claim needs. Run artifacts live in
+`bench/ce-study-runs/ce-study-v1-20261009/`; tables are rendered by
+`ce_study_tables.py`.
+
+## Verification gates
+
+The suite is gated in CI (`.github/workflows/ci.yml`): ruff, mypy, the test suite
+with branch coverage at an 80% floor (`--cov-branch --cov-fail-under=80`), and a
+mutation gate (`scripts/mutation_check.py --min-score 85`) over the three ranking
+modules — currently 38 mutants, 37 killed, 1 declared equivalent, 100% over
+non-equivalent mutants. Opt-in perf/semantic tests run under
+`OMNIDB_RUN_PERF=1` / `OMNIDB_TEST_SEMANTIC=1`.
 
 ## Threat model
 
