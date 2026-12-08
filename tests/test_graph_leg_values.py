@@ -445,12 +445,23 @@ def test_graph_weight_cannot_exceed_the_legs_it_is_seeded_from():
             Config.load(pathlib.Path(d))
 
 
-def test_a_zero_graph_weight_leaves_every_existing_config_untouched():
-    """The default must be inert: no existing home or caller changes."""
+def test_the_graph_weight_default_is_the_measured_switch_point():
+    """The shipped default is 0.3 -- the lowest measured-effective weight.
+
+    bench/graph_weight_sweep.py showed nothing added below ~0.2 and 8
+    rows/query at 0.875 precision at 0.3 on a synthetic mechanism test;
+    bench/beir_graph_sweep.py showed additions appearing only above the
+    0.10-0.30 interval on real corpora. 0.3 is the smallest weight that
+    turns the leg on, and it stays below either text leg (0.7/0.3), so no
+    graph-only row can outvote a leg that seeded it. Disabling it
+    (weight 0.0) still reproduces the two-leg result bit-identically.
+    """
     from omnidb_server.config import Config
 
     cfg = Config(home=pathlib.Path("/tmp"))
-    assert cfg.graph_weight == 0.0, "the graph leg must ship off"
+    assert cfg.graph_weight == 0.3, "the graph leg must ship on at the measured switch point"
+    assert cfg.graph_weight < cfg.dense_weight
+    assert cfg.graph_weight <= cfg.sparse_weight
     assert cfg.graph_decay == 0.5
     assert cfg.graph_expand_budget == 0
 

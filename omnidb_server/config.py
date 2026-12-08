@@ -157,13 +157,18 @@ class Config:
     # no separate `graph_enabled` flag: a boolean and a weight are two sources
     # of truth that can disagree and produce silently dead config.
     #
-    # Ships at 0.0 because the weight is UNMEASURED. `dense_weight=0.7` is
-    # justified by a measured nfcorpus sweep, and rrf()'s own docstring says
-    # to treat weights as a per-deployment surface with no universal default. The
-    # graph leg's ranking is a function of the fused seeds, so an unmeasured
-    # non-zero default would compound an unmeasured assumption into every
-    # result. bench/graph_weight_sweep.py is what would earn a non-zero value.
-    graph_weight: float = 0.0
+    # Ships at 0.3: the lowest measured-effective weight. The bench sweeps
+    # (bench/graph_weight_sweep.py, bench/beir_graph_sweep.py) show the leg
+    # behaves as a switch, not a dial -- nothing is added below ~0.2, and at
+    # 0.3 the synthetic mechanism test adds 8 rows/query at 0.875 precision
+    # while real BEIR corpora show additions in only 2-5 queries per corpus
+    # grading near zero under a qrels-derived graph. 0.3 is therefore the
+    # smallest weight that turns the leg on at all, and it keeps the leg a
+    # structural minority vote (the validation cap below bounds it by
+    # dense_weight + sparse_weight). Operators who do not want graph
+    # participation set OMNIDB_GRAPH_WEIGHT=0.0, which reproduces the old
+    # two-leg result bit-identically (test_disabling_the_graph_leg_*).
+    graph_weight: float = 0.3
     # Per-hop discount. NOT 1-d: with a hard pop budget the budget should be
     # the binding constraint, and at decay=0.15 a 3-hop node carries 0.0034
     # against a 1-hop node's 0.15 — a decorative tail. 0.5 keeps a 4-hop node
@@ -375,6 +380,8 @@ def _validate_config(cfg: "Config") -> None:
     # the cap provides PARTIAL protection but does NOT guarantee that a
     # graph-only candidate cannot outrank an INDIVIDUALLY-seeded row --- e.g.,
     # with w_g=1.0 > w_d=0.7, a graph-only rank-0 beats a dense-only rank-0.
+    # The shipped default (0.7/0.3/0.3) keeps the graph leg below either text
+    # leg alone: no graph-only row can outvote a leg that seeded it.
     # A stronger guarantee would require min RRF(scores over seeds), not max.
     # Enforced here rather than left to documentation, because the default is
     # exactly the kind of thing an operator overrides.

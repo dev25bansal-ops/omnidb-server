@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — graph leg ships on by default
+`graph_weight` default `0.0` → `0.3`, the lowest measured-effective weight:
+the bench sweeps show the leg acting as a switch (nothing added below ~0.2;
+8 rows/query at 0.875 precision at 0.3 on the synthetic mechanism test;
+additions in only 2–5 queries per corpus on real BEIR, graded near zero
+under a qrels-derived graph). 0.3 keeps the leg a structural minority vote
+(below either text leg; validation still caps it at
+`dense_weight + sparse_weight`). `OMNIDB_GRAPH_WEIGHT=0.0` disables the leg
+and reproduces the two-leg result bit-identically.
+
 ### Added — held-out CE second-stage study (reviewer round 10)
 A query-disjoint, drug-development-style held-out evaluation of whether a
 cross-encoder second stage helps, separating "the CE is weak" from "the CE
@@ -271,8 +281,8 @@ misleading.
 ### Added
 - Graph retrieval leg (`omnidb_server.graph_leg` + `store.graph_ranking` + the
   recall fusion branch): a bounded, both-endpoints-fenced adjacency expansion
-  feeds a max-discounted-path ranking, fused as a third RRF leg. Ships off
-  (`graph_weight=0.0`). The weight behaves as a switch within the tested range:
+  feeds a max-discounted-path ranking, fused as a third RRF leg. Shipped off
+  (`graph_weight=0.0`); turned on by default at 0.3 in the entry above. The weight behaves as a switch within the tested range:
   a controlled synthetic mechanism test (60 memories, 5 queries) showed nothing
   below ~0.2 and 8 rows/query at 0.875 precision at 0.3; real BEIR corpora put
   additions above the 0.10–0.30 interval and grade them near zero precision
