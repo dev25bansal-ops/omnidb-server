@@ -15,11 +15,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 SHORT_MODEL = {
-    "cross-encoder/ms-marco-MiniLM-L-6-v2": "MiniLM-L6",
-    "BAAI/bge-reranker-base": "BGE-base-CE",
-    "BAAI/bge-reranker-large": "BGE-large-CE",
-    "mixedbread-ai/mxbai-rerank-base-v2": "mxbai-base",
-    "ncbi/MedCPT-Cross-Encoder": "MedCPT",
+    # Names distinguish the CROSS-ENCODER from the dense embedder of similar
+    # name: "bge-base" alone means BAAI/bge-base-en-v1.5, the embedding model.
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "MiniLM-CE",
+    "BAAI/bge-reranker-base": "BGE-rerank-base",
+    "BAAI/bge-reranker-large": "BGE-rerank-large",
+    "mixedbread-ai/mxbai-rerank-base-v2": "mxbai-CE",
+    "ncbi/MedCPT-Cross-Encoder": "MedCPT-CE",
 }
 STAGE_LABEL = {
     "hybrid": "hybrid",
@@ -163,7 +165,7 @@ def main() -> int:
                  "and the corpus-level non-negativity shown here is an averaging effect: 18 of "
                  "those 213 cells have a negative condensed $\\Delta$ and 154 are exactly zero. "
                  "What the judged densities do support is that the re-ranker does not inflate "
-                 "unjudged documents. See Section~VI-C.}")
+                 "unjudged documents. See Section~\\ref{sec:judged}.}")
     lines.append("\\label{tab:heldout-judged}")
     lines.append("\\setlength{\\tabcolsep}{4pt}")
     lines.append("\\begin{tabular}{@{}lrrrr@{}}")

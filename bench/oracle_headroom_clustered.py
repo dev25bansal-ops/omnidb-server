@@ -92,7 +92,7 @@ def main() -> int:
     neg_base: list[float] = []
     fusion: list[float] = []
     replacement: list[float] = []
-    qid_index: dict[str, int] = {}
+    qid_index: dict[tuple[str, str], int] = {}
 
     with src.open("r", encoding="utf-8") as fh:
         for line in fh:
@@ -105,7 +105,9 @@ def main() -> int:
             cell_of.append(
                 f"{r['corpus']}|{r['stage']}|{r['stage_embedder']}|"
                 f"{r['reranker']}|w{r['window']}")
-            qid = r["qid"]
+            # Cluster on (corpus, qid): query ids are only unique within a
+            # corpus, and FiQA/SciFact share a handful of numeric ids.
+            qid = (r["corpus"], r["qid"])
             qi = qid_index.get(qid)
             if qi is None:
                 qi = len(qid_index)
@@ -172,41 +174,42 @@ def main() -> int:
     print("  observations with it.")
     print()
 
-    # Precompute each cell's row indices and its query index vector.
+    # Precompute each cell's row indices.
     cell_rows = {c: np.flatnonzero(cell_arr == c) for c in cells}
-    cell_qidx = {c: qidx[rows] for c, rows in cell_rows.items()}
 
     def mean_within_rho(sample_qidx: np.ndarray, y: np.ndarray,
                         x: np.ndarray) -> float:
+        """Mean within-cell Spearman on the rows selected by `sample_qidx`.
+
+        `sample_qidx` is an explicit row-index vector: a query drawn k times
+        contributes its rows k times.  An earlier version indexed this by
+        query slot instead, which meant every query appeared exactly once in
+        every resample -- a random regrouping rather than a cluster
+        bootstrap, and one that understated the interval by roughly 4x.
+        """
         rhos = []
         for c in cells:
-            rows = cell_rows[c]
-            qc = cell_qidx[c]
-            # map each observation's query to its slot in the resample
-            pos = sample_qidx[qc]
-            # collapse to one row per resampled query occurrence
-            uniq, inv = np.unique(pos, return_inverse=True)
-            if len(uniq) < 3:
+            rows = sample_qidx[cell_rows[c]]
+            if len(rows) < 3:
                 continue
-            xs = np.zeros(len(uniq))
-            ys = np.zeros(len(uniq))
-            np.add.at(xs, inv, x[rows])
-            np.add.at(ys, inv, y[rows])
-            cnt = np.bincount(inv, minlength=len(uniq))
-            r = _spearman(xs / cnt, ys / cnt)
+            r = _spearman(x[rows], y[rows])
             if not np.isnan(r):
                 rhos.append(r)
         return float(np.mean(rhos)) if rhos else float("nan")
 
     rng = np.random.default_rng(args.seed)
-    base_qidx = np.arange(n_q)
+    base_rows = np.arange(len(cell_arr))
     for arr, label in ((F, "dev-selected fusion"),
                        (R, "pure replacement (CE-alone)")):
-        point = mean_within_rho(base_qidx, arr, H)
+        point = mean_within_rho(base_rows, arr, H)
         boots = []
         for _ in range(args.n_boot):
-            samp = rng.integers(0, n_q, size=n_q)
-            v = mean_within_rho(samp, arr, H)
+            # draw n_q query indices WITH replacement; a query drawn k times
+            # contributes each of its rows k times
+            draws = rng.integers(0, n_q, size=n_q)
+            mult = np.bincount(draws, minlength=n_q)
+            samp_rows = np.repeat(base_rows, mult[qidx])
+            v = mean_within_rho(samp_rows, arr, H)
             if not np.isnan(v):
                 boots.append(v)
         boots = np.array(boots)
@@ -228,12 +231,55 @@ def main() -> int:
     print()
     for arr, label in ((F, "dev-selected fusion"),
                        (R, "pure replacement (CE-alone)")):
-        h_point = mean_within_rho(base_qidx, arr, H)
-        b_point = mean_within_rho(base_qidx, arr, NB)
+        h_point = mean_within_rho(base_rows, arr, H)
+        b_point = mean_within_rho(base_rows, arr, NB)
         print(f"  {label}:")
         print(f"    rho(effect, headroom)   = {h_point:+.4f}")
         print(f"    rho(effect, -base_nDCG) = {b_point:+.4f}")
-        print(f"    difference (headroom - base-level) = {h_point - b_point:+.4f}")
+        # This is a DIFFERENCE OF TWO CORRELATIONS, not a partial
+        # correlation, and it must not be described as "the information
+        # the headroom adds over the base". A7 below computes the actual
+        # partial correlation.
+        print(f"    difference of the two correlations = "
+              f"{h_point - b_point:+.4f}")
+        print()
+
+    # ---- A7: the genuine partial correlation ----------------------------
+    print("=" * 78)
+    print("A7  Partial correlation of headroom and effect, controlling base")
+    print("=" * 78)
+    print("  Within each cell, rho(headroom, effect | base_nDCG) on ranks,")
+    print("  averaged over cells. This is the statistic the manuscript")
+    print("  needs; the A1 difference above is only an attenuation.")
+    print()
+
+    def mean_partial(y: np.ndarray) -> float:
+        vals = []
+        for c in cells:
+            # The manuscript's claim is about the HYBRID stage; `cells` also
+            # contains the dense and lexical stages, so restrict here or the
+            # average is taken over a different population.
+            if "|hybrid|" not in c:
+                continue
+            rows = cell_rows[c]
+            if len(rows) < 4:
+                continue
+            rh, rb, ry = (_rankdata(H[rows]), _rankdata(-NB[rows]),
+                          _rankdata(y[rows]))
+            rxy, rxz, ryz = _spearman(rh, ry), _spearman(rh, rb), \
+                _spearman(ry, rb)
+            den = np.sqrt(max(0.0, (1 - rxz ** 2) * (1 - ryz ** 2)))
+            if den > 0 and not np.isnan(den):
+                vals.append((rxy - rxz * ryz) / den)
+        return float(np.mean(vals)) if vals else float("nan")
+
+    for arr, label in ((F, "dev-selected fusion"),
+                       (R, "pure replacement (CE-alone)")):
+        raw = mean_within_rho(base_rows, arr, H)
+        par = mean_partial(arr)
+        print(f"  {label}:")
+        print(f"    raw  mean within-cell rho(headroom, effect) = {raw:+.4f}")
+        print(f"    PARTIAL mean within-cell rho(head | base)   = {par:+.4f}")
         print()
 
     # ---- A2: the between-corpus version (n=4, the one the paper quotes) --
