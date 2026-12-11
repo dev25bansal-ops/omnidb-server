@@ -187,3 +187,12 @@ impact-per-effort. Check items off as they land; note the commit.
   floor vs fastembed for both benchmarks, with per-file sources) labeled
   retrieval-not-QA, caveats included. Every figure verified against the
   committed results JSONs.
+- 2026-12-11 — COMPETITIVE_LANDSCAPE honesty refresh (loop tick 20): the
+  landscape doc no longer undersells the project it describes. 852→948
+  tests; "Measured, gated engineering" now cites the full-protocol
+  retrieval smokes (LongMemEval hit@10 0.7404→0.9766, LoCoMo
+  0.2129→0.3063) with the single-hop regression stated; discoverability
+  bullet reflects the fixed metadata (description/homepage/10 topics live,
+  docs URL real, server.json validated) while keeping adoption/registry
+  listing as honestly maintainer-gated. All figures verified against the
+  committed artifacts and live repo metadata.

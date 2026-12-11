@@ -1,9 +1,12 @@
 # OmniDB vs the world — where it is better, where it is not
 
-Research pass, 2026-12-11. Sources: GitHub (repo metadata + READMEs via
-`gh`/fetch), Hugging Face API, vendor docs. Star counts are live GitHub
-figures at fetch time. OmniDB facts are from the running code at
-`7e31e3a` (config defaults verified by instantiating `Config`).
+Research pass, 2026-12-11 (OmniDB-internal facts refreshed the same day
+through loop tick 19; competitor star counts remain fetch-time figures).
+Sources: GitHub (repo metadata + READMEs via `gh`/fetch), Hugging Face
+API, vendor docs. Star counts are live GitHub figures at fetch time.
+OmniDB facts are from the running code and committed bench artifacts
+(config defaults verified by instantiating `Config`; test count and
+retrieval numbers verified against the suite and results JSONs).
 
 ## The honest headline
 
@@ -16,8 +19,10 @@ relational + lexical + dense-vector + graph retrieval in one ranked call,
 with per-tenant isolation enforced in the storage layer, crash recovery
 from a single source of truth, and research-grade evaluation discipline**
 — with no server to run, no cloud account, and no per-query LLM cost.
-On GitHub today it has 0 stars and no topics/description; discovery is
-its weakest point by far.
+Discovery remains its weakest point: the repo metadata gaps this pass
+found (empty description, no topics, placeholder docs URL) are fixed,
+but adoption itself is still near zero — no registry listing is live
+until the maintainer-gated PyPI upload and MCP Registry publish land.
 
 ## Competitor landscape (verified)
 
@@ -81,12 +86,19 @@ its weakest point by far.
    torn writes, and interrupted re-embeds — verified live (delete a
    tenant sidecar, reopen, recall still finds the row). Most Tier-2
    competitors document no equivalent.
-4. **Measured, gated engineering.** 852 tests, branch coverage ≥80%
+4. **Measured, gated engineering.** 948 tests, branch coverage ≥80%
    enforced in CI, a 38-mutant mutation gate at 100% over
    non-equivalent mutants, and a pre-registered 660-contrast held-out
    study (query-disjoint split frozen before any model ran, Holm
    correction, query-clustered bootstrap, partial-correlation headroom
-   analysis). The regression pass this month caught a real defect
+   analysis). On top of the gates it now publishes full-protocol
+   *retrieval* smokes (not QA accuracy): LongMemEval-S session-level
+   hit@10 0.7404 under the offline hashing embedder rising to 0.9766
+   under fastembed/bge-small (470 questions, 22,407 sessions), and
+   LoCoMo turn-level hit@10 0.2129→0.3063 (1,531 questions) — the honest
+   version of the headline numbers Tier 1 advertises, with the
+   single-hop regression under semantics stated rather than tuned away.
+   The regression pass this month caught a real defect
    (graph-probe join order, 12.8 ms → 0.27 ms) *because* the perf gate
    exists. No Tier-2 competitor publishes comparable gate numbers.
 5. **Zero marginal cost and zero ops.** Single `pip install`, stdio by
@@ -96,9 +108,13 @@ its weakest point by far.
 
 ## Where OmniDB is worse — stated plainly
 
-- **Adoption/discoverability**: 0 stars, no repo description, no topics,
-  placeholder documentation URL in `pyproject.toml`. Competitors with
-  26–261 stars and registry listings win every discovery surface.
+- **Adoption/discoverability**: near-zero adoption and no live registry
+  listing yet. The mechanical gaps found at fetch time (empty repo
+  description, no topics, placeholder documentation URL in
+  `pyproject.toml`) are fixed, and `server.json` is validated and ready —
+  but the PyPI upload and MCP Registry publish are maintainer-gated, so
+  competitors with 26–261 stars and registry listings still win every
+  discovery surface.
 - **Memory intelligence**: Mem0 (LLM extraction, entity linking,
   temporal reasoning) and Zep (bi-temporal facts, invalidation) *understand*
   conversation; OmniDB stores rows and retrieves them — its
@@ -114,8 +130,9 @@ its weakest point by far.
 - **Ecosystem integrations**: Mem0/Letta ship SDKs, dashboards, and
   hosted control planes; OmniDB ships a CLI + MCP tools + docs. Teams
   wanting a dashboard or a vendor SLA will choose elsewhere.
-- **Benchmark pageantry**: Mem0 publishes LoCoMo/LongMemEval headlines;
-  OmniDB publishes a *negative-ish* honest result (CE fusion gains are
+- **Benchmark pageantry**: Mem0 publishes LoCoMo/LongMemEval QA
+  headlines; OmniDB publishes honest *retrieval* numbers for the same
+  benchmarks (above) plus a *negative-ish* CE result (fusion gains are
   corpus-dependent; condensed nDCG collapses). That is scientifically
   better and commercially worse.
 
