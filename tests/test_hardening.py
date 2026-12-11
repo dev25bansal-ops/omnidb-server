@@ -85,6 +85,37 @@ def test_link_rejects_non_integer_endpoints(store, bad_src, bad_dst):
     assert store.stats()["edges"] == 0
 
 
+@pytest.mark.parametrize("bad_old, bad_new", [
+    ("1", 2), (1, "2"),          # numeric strings coerce via int()
+    (1.9, 2), (1, 2.5),          # floats truncate via int()
+    (True, 2), (1, False),       # bools are ints: True -> 1, False -> 0
+    (None, 2), (1, None),        # bare int(None) raises a raw TypeError today
+], ids=["str-old", "str-new", "float-old", "float-new",
+        "bool-old", "bool-new", "none-old", "none-new"])
+def test_supersede_rejects_non_integer_endpoints(store, bad_old, bad_new):
+    """supersede() must reject non-integer endpoint ids, never coerce them.
+
+    Same silent-rewrite class as link(): int("1") succeeds, int(1.9)
+    truncates to 1, int(True) is 1 — so a string/float/bool endpoint
+    supersedes the *coerced* memory instead of failing. The values here are
+    chosen so every coerced pairing is otherwise valid (distinct, live,
+    unsuperseded), which is what makes the coercion observable. None goes
+    through bare int() with no try, so it leaks a raw TypeError today
+    instead of the StoreError taxonomy.
+    """
+    old = store.remember("supersede endpoint old")["id"]
+    new = store.remember("supersede endpoint new")["id"]
+    assert (old, new) == (1, 2)
+    with pytest.raises(StoreError) as raised:
+        store.supersede(bad_old, bad_new)
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    # no state change: both rows still live and unsuperseded
+    assert store.stats()["live"] == 2
+    assert store.get(old)["superseded_by"] is None
+    assert store.get(new)["superseded_by"] is None
+
+
 def test_recency_clock_skew_no_overflow(tmp_path):
     clock = {"t": 1_700_000_000.0}
     st = make_store(tmp_path, now=lambda: clock["t"])
