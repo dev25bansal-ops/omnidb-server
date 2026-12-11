@@ -1586,6 +1586,57 @@ class MemoryStore:
             "SELECT COUNT(*) FROM memories WHERE deleted_ms IS NOT NULL "
             "AND tenant_id = ?", (tenant,)
         ).fetchone()[0]
+        total = self.conn.execute(
+            "SELECT COUNT(*) FROM memories WHERE tenant_id = ?", (tenant,)
+        ).fetchone()[0]
+        superseded = self.conn.execute(
+            "SELECT COUNT(*) FROM memories WHERE superseded_by IS NOT NULL "
+            "AND tenant_id = ?", (tenant,)
+        ).fetchone()[0]
+        # Dashboard-free ops summary (loop tick 11): the numbers an operator
+        # needs to decide whether to consolidate, compact, or investigate,
+        # without opening SQLite. Every field is tenant-fenced by the same
+        # predicate as `live`, and every statement is a fixed literal (SEC-A3-10).
+        # `entities` is a JSON-array membership probe over metadata, not a
+        # substring search: json_each yields one row per array element, so
+        # rows whose metadata holds a non-array (or no entities) simply do
+        # not match.
+        activity_row = self.conn.execute(
+            f"SELECT COUNT(*) AS total, "
+            f"SUM(CASE WHEN {_SELECTIVE} THEN 1 ELSE 0 END) AS live, "
+            "SUM(CASE WHEN deleted_ms IS NOT NULL THEN 1 ELSE 0 END) AS deleted, "
+            "SUM(CASE WHEN superseded_by IS NOT NULL THEN 1 ELSE 0 END) "
+            "AS superseded, "
+            "MIN(created_ms) AS oldest_created_ms, "
+            "MAX(created_ms) AS newest_created_ms, "
+            "SUM(CASE WHEN kind = 'episodic' "
+            "AND deleted_ms IS NULL AND superseded_by IS NULL "
+            "AND json_extract(metadata, '$.consolidated') IS NULL "
+            "THEN 1 ELSE 0 END) AS unconsolidated_episodes, "
+            "SUM(access_count) AS total_accesses, "
+            "MAX(access_count) AS most_accessed_count "
+            "FROM memories WHERE tenant_id = ?",
+            (tenant,),
+        ).fetchone()
+        entities_tagged = self.conn.execute(
+            "SELECT COUNT(DISTINCT m.id) FROM memories m "
+            "JOIN json_each(m.metadata, '$.entities') je "
+            "WHERE m.tenant_id = ? "
+            "AND m.deleted_ms IS NULL AND m.superseded_by IS NULL",
+            (tenant,),
+        ).fetchone()[0]
+        activity = {
+            "total_rows": int(activity_row["total"] or 0),
+            "superseded": int(activity_row["superseded"] or 0),
+            "oldest_created_ms": activity_row["oldest_created_ms"],
+            "newest_created_ms": activity_row["newest_created_ms"],
+            "unconsolidated_episodes":
+                int(activity_row["unconsolidated_episodes"] or 0),
+            "entities_tagged_rows": int(entities_tagged),
+            "total_accesses": int(activity_row["total_accesses"] or 0),
+            "most_accessed_count":
+                int(activity_row["most_accessed_count"] or 0),
+        }
         agents = {
             r["agent_id"]: r["n"]
             for r in self.conn.execute(
@@ -1636,8 +1687,11 @@ class MemoryStore:
         payload = {
             "tenant": tenant,
             "live": sum(kinds.values()),
+            "total_rows": int(total),
             "by_kind": kinds,
             "soft_deleted": deleted,
+            "superseded": int(superseded),
+            "activity": activity,
             "agents": agents,
             "edges": edges,
             "embedder": {"name": self.embedder.name, "dim": self.embedder.dim},

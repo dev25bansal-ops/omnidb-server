@@ -37,7 +37,7 @@ impact-per-effort. Check items off as they land; note the commit.
       never delete) — already the design intent; document + test the contract
 - [x] Temporal reasoning in recall scoring: boost rows whose metadata
       timestamps are "current" for present-tense queries (needs a signal)
-- [ ] Dashboard-free ops: `doctor` already exists; add `omnidb-server
+- [x] Dashboard-free ops: `doctor` already exists; add `omnidb-server
       briefing` + richer `stats` (P1 covers briefing)
 - [x] Hosted-mode hardening: rate limiting + request-size caps on
       serve-http (check current state first — may already exist)
@@ -114,3 +114,8 @@ impact-per-effort. Check items off as they land; note the commit.
   term (`temporal_weight`, default 0.10) in `run_recall`, exposed per-row as
   `temporal`. Exactly 0.0 for non-present queries and under corpus_mode.
   22 new tests; full suite 919 passed.
+- 2026-12-11 — P2 dashboard-free ops stats (loop tick 11): `stats()` gained
+  `total_rows`, `superseded`, and a tenant-fenced `activity` section
+  (creation window, unconsolidated-episode backlog, entity-tagged rows,
+  access totals). Existing keys unchanged; CLI prints the richer JSON as-is.
+  4 new tests; full suite 923 passed.
