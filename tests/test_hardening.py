@@ -690,3 +690,69 @@ def test_query_text_none_keeps_empty_spec_error(store):
     assert raised.value.code == "OMN-002"
     assert "at least one of" in str(raised.value)
     assert store.recall("query text probe")
+
+
+# --- embeddings boundary: wrong types must fail with EmbeddingError ------------
+
+
+@pytest.mark.parametrize("bad_dim", [0, -3, 2.5, True, "8", None],
+                         ids=["zero", "negative", "float", "bool", "str",
+                              "none"])
+def test_hashing_embedder_rejects_bad_dim(bad_dim):
+    """HashingEmbedder(dim=...) must be a positive exact int.
+
+    dim=0 crashed mod-by-zero and dim<0 ValueError inside encode (deep in
+    a store write); float/str/None were stored verbatim to explode later
+    at np.zeros; True failed obscurely in numpy. A bad dim can never
+    produce a usable embedder, so it fails at construction.
+    """
+    from omnidb_server.embeddings import EmbeddingError, HashingEmbedder
+
+    with pytest.raises(EmbeddingError):
+        HashingEmbedder(dim=bad_dim)
+    ok = HashingEmbedder(dim=8)
+    assert ok.encode(["a b"]).shape == (1, 8)
+
+
+@pytest.mark.parametrize("bad", [42, None, b"abc", {"a": 1}],
+                         ids=["int", "none", "bytes", "dict"])
+def test_hashing_encode_rejects_non_string_elements(bad):
+    """HashingEmbedder.encode() must reject non-str elements with
+    EmbeddingError instead of leaking AttributeError/TypeError from
+    text.lower() / the tokenizer regex mid-batch (which aborts a whole
+    remember_many after earlier validation succeeded)."""
+    from omnidb_server.embeddings import EmbeddingError, HashingEmbedder
+
+    with pytest.raises(EmbeddingError):
+        HashingEmbedder().encode(["good row", bad])
+
+
+def test_hashing_encode_rejects_bare_string_and_none():
+    """encode() takes a list of texts, not one text: a bare str silently
+    encoded one vector per character, and None crashed on len()."""
+    from omnidb_server.embeddings import EmbeddingError, HashingEmbedder
+
+    emb = HashingEmbedder()
+    with pytest.raises(EmbeddingError):
+        emb.encode("abc")
+    with pytest.raises(EmbeddingError):
+        emb.encode(None)
+    assert emb.encode([]).shape == (0, emb.dim)
+    assert emb.encode(["a b"]).shape == (1, emb.dim)
+
+
+@pytest.mark.parametrize("name", [None, 42, ["hashing-v1"], b"hashing-v1", ""],
+                         ids=["none", "int", "list", "bytes", "empty"])
+def test_embedder_from_name_rejects_non_string_names(name):
+    """embedder_from_name() already fails typed (StoreError OMN-006) for
+    every non-str/unknown name — pinned here so the function-level
+    contract survives refactors. (Happy-path identity behavior lives in
+    test_embedder_identity.py; fastembed load failures are pinned at
+    the CLI in b5823c2.)"""
+    from omnidb_server.embeddings import embedder_from_name
+    from omnidb_server.store import E_VECTOR_DIM_MISMATCH, StoreError
+
+    with pytest.raises(StoreError) as raised:
+        embedder_from_name(name)
+    assert raised.value.code == E_VECTOR_DIM_MISMATCH
+    assert embedder_from_name("hashing-v1").name == "hashing-v1"
