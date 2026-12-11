@@ -316,3 +316,13 @@ impact-per-effort. Check items off as they land; note the commit.
   (second consecutive complete pass); batch pushed through `52ea74a`.
   In flight: doctor output-boundary audit (serve-http), tenancy/config
   + query-text sweep (import round 9).
+- 2026-12-12 — tenancy/config boundary verified (loop tick 38): index
+  suffix traversal guard + api-key digest shape validation in
+  tenancy.py; direct-Config field-type validation in config.py
+  (`84a6db9`+`6ae3cc0`, import round 9; load-path env coercions already
+  typed). Flagged for a later round: validate_selector raises
+  StoreError(OMN-002) where config siblings raise ConfigError — needs
+  both call sites (config + embeddings) in one change. Batch pushed
+  through `6ae3cc0`; CI 48887157592 in flight (ubuntu/mutation/hnsw
+  green at tick time). In flight: doctor output-boundary audit
+  (serve-http), embeddings sweep (import round 10).
