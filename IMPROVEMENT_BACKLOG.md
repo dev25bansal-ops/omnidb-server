@@ -326,3 +326,12 @@ impact-per-effort. Check items off as they land; note the commit.
   through `6ae3cc0`; CI 48887157592 in flight (ubuntu/mutation/hnsw
   green at tick time). In flight: doctor output-boundary audit
   (serve-http), embeddings sweep (import round 10).
+- 2026-12-12 — doctor fail-closed + query-text verified (loop ticks
+  39-40): doctor no longer reads db-is-directory or home-as-file as
+  healthy (`6212068`+`dcc0a1b`, serve-http; marker-decode claim in that
+  commit message corrected by its author — structural only). recall()/
+  query() reject non-string text at store entry points (`9804566`+
+  `33f0e1f`, import round-9 amendment). CI 48887157592 fully green
+  (fourth consecutive complete pass); batch pushed through `33f0e1f`.
+  In flight: validate_selector taxonomy unification (serve-http),
+  embeddings sweep (import round 10).
