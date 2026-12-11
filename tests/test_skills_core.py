@@ -179,6 +179,103 @@ def test_import_rejects_bad_json_and_unknown_manifest_keys(tmp_path):
         st.close()
 
 
+def _write_crafted_bundle(tmp_path, filename, manifest_text, memories_text):
+    bundle = tmp_path / filename
+    with zipfile.ZipFile(bundle, "w") as zf:
+        zf.writestr("manifest.json", manifest_text)
+        zf.writestr("memories.jsonl", memories_text)
+    return bundle
+
+
+def _memory_count(st):
+    return st.conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+
+
+_VALID_LINE = '{"content": "a perfectly valid memory", "kind": "semantic", "metadata": {}}\n'
+
+
+@pytest.mark.parametrize(
+    "manifest,phrase",
+    [
+        ({"version": "1"}, "manifest.name"),  # missing name
+        ({"name": ""}, "manifest.name"),  # empty name
+        ({"name": "   "}, "manifest.name"),  # whitespace-only name
+        ({"name": 42}, "manifest.name"),  # non-string name
+        ({"name": "x", "version": 1}, "manifest.version"),  # non-string version
+        ({"name": "x", "description": ["y"]}, "manifest.description"),
+        ({"name": "x", "triggers": "deploy"}, "manifest.triggers"),  # not a list
+        ({"name": "x", "triggers": ["ok", 7]}, "manifest.triggers"),  # non-string member
+        ({"name": "x", "triggers": ["("]}, "manifest.triggers: invalid regex"),
+    ],
+    ids=[
+        "missing-name",
+        "empty-name",
+        "blank-name",
+        "nonstring-name",
+        "nonstring-version",
+        "nonstring-description",
+        "triggers-not-a-list",
+        "trigger-nonstring-member",
+        "invalid-regex-trigger",
+    ],
+)
+def test_import_rejects_invalid_manifest_fields(tmp_path, manifest, phrase):
+    """skills.py _validate_manifest: a crafted manifest is rejected field by
+    field, naming the offending field, before anything is remembered."""
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = _write_crafted_bundle(tmp_path, "badmanifest.zip", json.dumps(manifest), _VALID_LINE)
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_TYPE
+        assert phrase in str(exc.value)
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
+def test_import_rejects_non_object_manifest(tmp_path):
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = _write_crafted_bundle(tmp_path, "listmanifest.zip", '["name", "x"]', _VALID_LINE)
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_TYPE
+        assert "manifest.json must be a JSON object" in str(exc.value)
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
+@pytest.mark.parametrize(
+    "memories_text,phrase",
+    [
+        # a valid first line must not be remembered either: every line is
+        # validated before the first remember() call
+        (_VALID_LINE + '{"content": "sneaky", "kind": "episodic", "metadata": {}}\n',
+         "memories.jsonl line 2"),
+        ('{"content": "a", "kind": "semantic", "metadata": ["not", "an", "object"]}\n',
+         "memories.jsonl line 1: metadata must be an object"),
+    ],
+    ids=["episodic-kind-on-line-2", "non-object-metadata"],
+)
+def test_import_rejects_invalid_memory_lines(tmp_path, memories_text, phrase):
+    """skills.py _parse_memory_lines: a bad memories.jsonl line rejects the
+    whole bundle naming the line, and the store stays empty."""
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = _write_crafted_bundle(
+            tmp_path, "badlines.zip", json.dumps({"name": "x"}), memories_text
+        )
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_TYPE
+        assert phrase in str(exc.value)
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
 def test_import_missing_file_is_not_found(tmp_path):
     st = conftest.make_store(tmp_path)
     try:
