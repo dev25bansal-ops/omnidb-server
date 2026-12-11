@@ -160,10 +160,10 @@ def test_handler_invalid_tenant_id_surfaces_as_tool_error(tmp_path,
 
 
 def test_handler_closed_store_surfaces_as_tool_error(tmp_path, _handler_env):
-    """Corrupt/unavailable home at runtime: the connection is gone, so the
-    store raises sqlite3.ProgrammingError. It has no OMN-* code (a server
-    fault, not a request fault) but must still surface as a ToolError with
-    the cause — never a raw escape past the handler."""
+    """Closed store at runtime: the @_serialized gate refuses post-close
+    calls with a typed StoreError OMN-005 (round-12 exactly-once close), so
+    the MCP boundary surfaces a ToolError carrying the OMN code — never a
+    raw sqlite3.ProgrammingError escape past the handler."""
     from conftest import make_store
 
     from omnidb_server.server import create_mcp
@@ -174,7 +174,7 @@ def test_handler_closed_store_surfaces_as_tool_error(tmp_path, _handler_env):
     store.close()
     mcp = create_mcp(store)
     text = _tool_error_text(mcp, "stats", {})
-    assert "Cannot operate on a closed database" in text
+    assert "[OMN-005] store is closed" in text
 
 
 def _payload(result):

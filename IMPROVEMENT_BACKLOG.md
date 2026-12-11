@@ -405,3 +405,12 @@ impact-per-effort. Check items off as they land; note the commit.
   refreshed with the verified artifacts; checklist updated (tick-47 state,
   stale-artifact warning resolved — still rebuild if HEAD moves before
   upload). Upload + MCP Registry publish remain maintainer-gated.
+- [x] **Tick 48 (2026-12-12) — CI 48896809965 FAILED all 9 matrix jobs on one
+  pin; fixed.** `test_handler_closed_store_surfaces_as_tool_error` asserted
+  the pre-round-12 raw sqlite wording `"Cannot operate on a closed
+  database"`; the exactly-once close fix now surfaces typed
+  `[OMN-005] store is closed` (strictly better, taxonomy-consistent).
+  Pin + docstring updated to the typed contract; verified locally
+  (10 passed, ruff clean). Same failure class as the earlier
+  platform-wording pin loosening. Held commits: `c31b3fe` + this fix +
+  this entry — pushed together, fresh CI run expected green.
