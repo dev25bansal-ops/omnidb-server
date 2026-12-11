@@ -103,6 +103,19 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return dict(row)
 
 
+def _require_int_id(value, what: str) -> int:
+    """Exact-integer check for a caller-supplied memory id.
+
+    ``int()`` alone silently rewrites the id: ``int("2")`` succeeds,
+    ``int(2.5)`` truncates, and ``int(True)`` is 1 — so a string/float/bool
+    endpoint acts on the coerced memory instead of failing. Require a real
+    int (bool excluded, since bool is an int subclass) and raise E_TYPE.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StoreError(f"{what} must be an integer memory id", E_TYPE)
+    return value
+
+
 def _with_took(result: dict, t0: float) -> dict:
     result["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
     return result
@@ -910,10 +923,8 @@ class MemoryStore:
     @_serialized
     def link(self, src: int, dst: int, label: str = DEFAULT_LABEL,
              tenant: str = "default") -> None:
-        try:
-            src, dst = int(src), int(dst)
-        except (TypeError, ValueError) as exc:
-            raise StoreError("link endpoints must be integer memory ids", E_TYPE) from exc
+        src = _require_int_id(src, "link endpoint")
+        dst = _require_int_id(dst, "link endpoint")
         # ADR-08: links only bind rows within one tenant, so a forged edge can
         # never bridge two tenants (the door `related()` would otherwise open).
         for mid in (src, dst):
@@ -983,12 +994,7 @@ class MemoryStore:
                     "each link must be {'to': <existing memory id>, 'label': optional str}",
                     E_CONSTRAINT,
                 )
-            try:
-                dst = int(link["to"])
-            except (TypeError, ValueError) as exc:
-                raise StoreError(
-                    f"link target {link['to']!r} is not an integer id", E_TYPE
-                ) from exc
+            dst = _require_int_id(link["to"], "link target")
             # ADR-08: a link target must exist AND belong to the same tenant as
             # the row being written, so a batch can never forge a cross-tenant
             # edge through remember().
