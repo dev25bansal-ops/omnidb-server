@@ -1,7 +1,8 @@
 # PyPI release checklist
 
-State verified 2026-12-11 (loop tick 13). Everything except the upload step
-was executed against the current tree; the maintainer runs the upload.
+State verified 2026-12-12 (loop tick 47; first verified tick 13). Everything
+except the upload step was executed against the current tree; the maintainer
+runs the upload.
 
 ## Current upstream state (verified live)
 
@@ -13,14 +14,14 @@ was executed against the current tree; the maintainer runs the upload.
   install instruction is correct as a command; it is one release behind
   until 0.1.3 (or a version bump) is uploaded.
 
-## Verified locally against this tree (tick 13)
+## Verified locally against this tree (tick 47)
 
 ```bash
 python -m build --wheel --sdist --outdir _dist_tmp   # clean build
 python -m twine check _dist_tmp/*                    # both PASSED
 ```
 
-Wheel inspection (`omnidb_server-0.1.3-py3-none-any.whl`, 150,822 bytes):
+Wheel inspection (`omnidb_server-0.1.3-py3-none-any.whl`, 156,996 bytes):
 console script `omnidb-server = omnidb_server.cli:main` present;
 `License-Expression: Apache-2.0`; project URLs point at the real repo;
 `Requires-Python: >=3.11`; and the long description contains
@@ -53,7 +54,9 @@ Clean-venv smoke: fresh venv + `pip install <wheel>` →
    match the uploaded PyPI version).
 6. Update the README install note if the version line changes.
 
-## Known stale artifact
+## dist/ state
 
-`dist/` in the working tree holds older 0.1.3 builds (pre-tick-13 tree).
-Delete and rebuild before uploading — never upload from `dist/` unverified.
+`dist/` (untracked) now holds the tick-47 verified build (wheel 156,996 B,
+sdist 833,553 B) copied from the scratch verification build — it matches
+HEAD `5920340` exactly. Rebuild and re-check anyway before uploading if
+HEAD has moved; never upload from `dist/` unverified.

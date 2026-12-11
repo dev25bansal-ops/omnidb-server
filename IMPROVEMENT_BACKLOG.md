@@ -388,3 +388,20 @@ impact-per-effort. Check items off as they land; note the commit.
 - [ ] Held for batched push: `3c039e8`, `a02f0d1`, `608e7ba`, `4f919e1`,
   `ead2295` (+ this entry). CI run 48895013706 on `d558574` in flight
   (monitor `bswl03wor`); push when it completes green.
+- [x] **Tick 47 (2026-12-12) — CI 48895013706 green (8th consecutive);
+  batch pushed through `5920340` (monitor `biis0qu3q` on run 48896809965).
+  Both agent reports (hnsw probe, round 12) verified this tick;
+  confirmations queued to both sessions (they were mid-turn).** Agents
+  in flight: serve-http on scoring/recall/entities boundary sweep;
+  import on round-13 concurrency probes (checkpoint/flush races,
+  close-during-flush incl. read-only path, two-instance same-home,
+  recall-vs-forget).
+- [x] **PyPI checklist re-verified (docs-claims campaign, main session).**
+  Live PyPI latest still 0.1.2 (0.1.0/0.1.1/0.1.2). Fresh build from HEAD
+  → `5920340`: wheel 156,996 B, sdist 833,553 B, twine PASSED both;
+  clean-venv install smoke green (`__version__ == 0.1.3`, console script
+  runs); METADATA carries `License-Expression: Apache-2.0`,
+  `Requires-Python: >=3.11`, and the `mcp-name:` token. `dist/` (untracked)
+  refreshed with the verified artifacts; checklist updated (tick-47 state,
+  stale-artifact warning resolved — still rebuild if HEAD moves before
+  upload). Upload + MCP Registry publish remain maintainer-gated.
