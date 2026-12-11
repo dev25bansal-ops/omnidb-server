@@ -170,3 +170,13 @@ impact-per-effort. Check items off as they land; note the commit.
   progress every N records/conversations) and now stamp the report with the
   `embedder` actually used, so a results JSON is self-describing instead of
   relying on the filename. 4 new tests; harness suites green (19 passed).
+- 2026-12-11 — LongMemEval fastembed rerun (loop tick 16b): same protocol
+  under bge-small; totals identical to the hashing run (470 evaluated,
+  22,407 sessions). Overall hit@10 0.7404→0.9766, recall@10 0.5794→0.9592,
+  MRR 0.3911→0.8861; the hashing-weakest slice, single-session-preference,
+  improves most (hit@10 0.2333→0.9333) and no slice regresses at session
+  granularity — unlike turn-level LoCoMo cat-4 (tick 16a). Runtime 8,709 s
+  CPU. Semantic section in bench/longmemeval-results.md; scratch dataset
+  deleted. Fastembed follow-ups for both benchmarks are now complete;
+  remaining backlog items are maintainer-gated (PyPI upload, MCP Registry
+  publish, awesome-mcp PRs).

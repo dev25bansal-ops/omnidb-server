@@ -43,18 +43,47 @@ Dataset: `xiaowu0162/longmemeval-cleaned` `longmemeval_s_cleaned.json`
 | single-session-user | 64 | 0.1406 | 0.3906 | 0.6250 | 0.6250 | 0.2579 |
 | temporal-reasoning | 127 | 0.2441 | 0.5669 | 0.7323 | 0.5235 | 0.3858 |
 
+## Semantic rerun (fastembed / bge-small, loop tick 16b)
+
+Same protocol, `OMNIDB_EMBEDDER=fastembed` (default model
+`BAAI/bge-small-en-v1.5`); machine-readable run in
+`longmemeval-retrieval-fastembed-results.json`. Totals are identical to the
+hashing run (470 evaluated, 22,407 sessions, 30 abstention skipped), so the
+comparison is apples-to-apples. Runtime 8,709 s CPU end-to-end (the harness
+opens one store per instance; the per-process model-reuse cache from tick 17
+does not retroactively speed this run).
+
+| slice | n | hit@1 | hit@5 | hit@10 | recall@10 | MRR |
+|---|---:|---:|---:|---:|---:|---:|
+| overall | 470 | 0.8234 | 0.9660 | 0.9766 | 0.9592 | 0.8861 |
+| knowledge-update | 72 | 0.9028 | 1.0000 | 1.0000 | 0.9861 | 0.9514 |
+| multi-session | 121 | 0.8678 | 0.9917 | 0.9917 | 0.9552 | 0.9147 |
+| single-session-assistant | 56 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| single-session-preference | 30 | 0.6333 | 0.9000 | 0.9333 | 0.9333 | 0.7331 |
+| single-session-user | 64 | 0.6719 | 0.9375 | 0.9688 | 0.9688 | 0.7904 |
+| temporal-reasoning | 127 | 0.7795 | 0.9370 | 0.9528 | 0.9311 | 0.8561 |
+
+Reading: at session granularity the semantic path is decisive — overall
+hit@10 0.7404→0.9766 and MRR 0.3911→0.8861. The slice the hashing run
+flagged as weakest, **single-session-preference**, moves most:
+hit@10 0.2333→0.9333, exactly as predicted (taste demonstrated across a
+whole session, little surface overlap with the question). Unlike the
+turn-level LoCoMo rerun (tick 16a), no slice regresses at session
+granularity: sessions are long documents, and dense semantics over them
+does not crowd out the FTS hits the way it did for short single-hop turns.
+
 ## Honest reading
 
 - Session-level retrieval plumbing works at full benchmark shape:
   22,407 sessions ingested across 470 independent hometowns, evidence
   sessions ranked in the top-10 for ~74% of questions under the *weakest*
   (hashing) embedder, where the FTS leg does most of the work.
-- The weak slice is real and informative: **single-session-preference**
-  (hit@10 0.2333). Those questions ask what the user tends to prefer;
-  the evidence is a whole session demonstrating a taste, with little
-  surface-token overlap to the question — exactly where lexical retrieval
-  is weakest and dense semantics should help most. It is the first place to
-  look when comparing the fastembed rerun.
+- The weak slice under hashing was real and informative:
+  **single-session-preference** (hit@10 0.2333). Those questions ask what
+  the user tends to prefer; the evidence is a whole session demonstrating
+  a taste, with little surface-token overlap to the question — exactly
+  where lexical retrieval is weakest. The fastembed rerun confirms it:
+  that slice gains the most (+0.7000 hit@10).
 - Multi-session *recall* (0.5523) trails its *hit* rate (0.8430) as
   expected: finding one of several evidence sessions is easier than finding
   them all in the top-10.
