@@ -814,6 +814,7 @@ class MemoryStore:
                       metadata: dict | None = None,
                       tenant: str = "default") -> dict:
         t0 = time.perf_counter()
+        memory_id = _require_int_id(memory_id, "memory id")
         row = self.get(memory_id, tenant)
         if row is None or row["deleted_ms"] is not None:
             raise StoreError(f"memory {memory_id} does not exist or is deleted", E_NOT_FOUND)
@@ -900,7 +901,7 @@ class MemoryStore:
     def forget_many(self, memory_ids: list[int],
                     tenant: str = "default") -> dict:
         t0 = time.perf_counter()
-        wanted = [int(m) for m in dict.fromkeys(memory_ids)]
+        wanted = [_require_int_id(m, "memory id") for m in dict.fromkeys(memory_ids)]
         if not wanted:
             return _with_took({"forgotten": [], "missing": []}, t0)
         # BUG-A1-08: batch both statements. A caller passing more ids than the
@@ -1030,6 +1031,7 @@ class MemoryStore:
 
     @_serialized
     def get(self, memory_id: int, tenant: str = "default") -> dict | None:
+        memory_id = _require_int_id(memory_id, "memory id")
         # ADR-08: id-addressed reads are tenant-scoped, so a caller can never
         # read another tenant's row by guessing or enumerating ids.
         row = self.conn.execute(
