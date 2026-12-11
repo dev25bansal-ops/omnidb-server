@@ -352,3 +352,108 @@ def test_query_spec_graph_seed_rejects_non_integer_id(store, spec):
         store.query(spec)
     assert raised.value.code == "OMN-002"
     assert "integer" in str(raised.value)
+
+
+# --- query()/related() numeric parameters --------------------------------------
+
+def _chain(store):
+    """Three memories created at 1000/2000/3000 linked in a chain a-b-c."""
+    a = store.remember("numeric chain one", created_ms=1000)["id"]
+    b = store.remember("numeric chain two", created_ms=2000,
+                       links=[{"to": a}])["id"]
+    c = store.remember("numeric chain three", created_ms=3000,
+                       links=[{"to": b}])["id"]
+    return a, b, c
+
+
+@pytest.mark.parametrize("bad", ["1", 1.9, True, None],
+                         ids=["str", "float", "bool", "none"])
+def test_related_max_hops_rejects_non_integer(store, bad):
+    """related(max_hops=...) must be an exact int.
+
+    int() coerced "1"/1.9/True to a hop count (True silently = 1 hop) and
+    int(None) leaked a raw TypeError. Values are then clamped 1..8 as
+    before — only the coercion is rejected.
+    """
+    a, b, _c = _chain(store)
+    with pytest.raises(StoreError) as raised:
+        store.related(a, max_hops=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "max_hops" in str(raised.value)
+    assert [r["id"] for r in store.related(a, max_hops=1)] == [b]
+
+
+@pytest.mark.parametrize("spec", [
+    {"text": "numeric chain", "max_hops": "1"},
+    {"text": "numeric chain", "max_hops": 1.9},
+    {"text": "numeric chain", "max_hops": True},
+    {"text": "numeric chain", "graph": {"hops": "1"}},
+    {"text": "numeric chain", "graph": {"hops": 1.9}},
+], ids=["spec-max_hops-str", "spec-max_hops-float", "spec-max_hops-bool",
+        "spec-graph.hops-str", "spec-graph.hops-float"])
+def test_query_max_hops_rejects_non_integer_in_spec(store, spec):
+    """Spec max_hops / graph.hops must be exact ints, not int()-coerced."""
+    _chain(store)
+    with pytest.raises(StoreError) as raised:
+        store.query(spec)
+    assert raised.value.code == "OMN-002"
+    assert "max_hops" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", ["1", 1.9, True], ids=["str", "float", "bool"])
+def test_query_max_hops_kwarg_rejects_non_integer(store, bad):
+    """The max_hops kwarg validates even when no spec overrides it."""
+    _chain(store)
+    with pytest.raises(StoreError) as raised:
+        store.query(text="numeric chain", max_hops=bad)
+    assert raised.value.code == "OMN-002"
+    assert "max_hops" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", ["2500", 2500.9, True],
+                         ids=["str", "float", "bool"])
+def test_as_of_rejects_non_integer(store, bad):
+    """as_of is an epoch-ms fence: exact int or None, everywhere it enters.
+
+    Spec as_of coerced via int() ("2500"/2500.9 accepted as 2500, True
+    silently fenced at 1ms hiding everything); the kwarg forms bound raw
+    in SQL, where affinity made "2500" work and True fence at 1. All three
+    entry points (query spec/kwarg, related kwarg) now reject uniformly.
+    """
+    a, b, _c = _chain(store)
+    for call in (
+        lambda: store.query({"text": "numeric chain", "as_of": bad}),
+        lambda: store.query(text="numeric chain", as_of=bad),
+        lambda: store.related(a, as_of=bad),
+    ):
+        with pytest.raises(StoreError) as raised:
+            call()
+        assert raised.value.code == "OMN-002", bad
+        assert "as_of" in str(raised.value)
+    # None (no fence) and exact ints still work
+    assert store.query(text="numeric chain", as_of=None)
+    assert {r["id"] for r in store.related(a, as_of=2500)} == {b}
+
+
+def test_min_score_surface_is_numeric(store):
+    """min_score is a float-domain post-filter: ints and floats (the
+    legitimate JSON/MCP surface, e.g. 0.5) are accepted; bool/str/NaN/inf
+    reject with OMN-002 instead of coercing (float(True) silently = 1.0
+    filtered everything) or leaking a TypeError from the comparison.
+    """
+    _chain(store)
+    # accepted surface: floats and ints, via kwarg and spec. Acceptance
+    # means "no error" — the filter itself may still drop every row when
+    # no score clears the bound.
+    assert store.query(text="numeric chain", min_score=0.0)
+    store.query(text="numeric chain", min_score=0.5)
+    store.query({"text": "numeric chain", "min_score": 0.25})
+    assert store.query({"text": "numeric chain", "min_score": 0})
+    for bad in [True, "0.0", float("nan"), float("inf"), float("-inf")]:
+        with pytest.raises(StoreError) as raised:
+            store.query(text="numeric chain", min_score=bad)
+        assert raised.value.code == "OMN-002", bad
+        assert "min_score" in str(raised.value)
+        with pytest.raises(StoreError) as raised_spec:
+            store.query({"text": "numeric chain", "min_score": bad})
+        assert raised_spec.value.code == "OMN-002", bad
