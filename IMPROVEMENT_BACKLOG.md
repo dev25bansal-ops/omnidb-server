@@ -355,3 +355,36 @@ impact-per-effort. Check items off as they land; note the commit.
   the concurrency campaign (store serialization stress). In flight:
   vector_index audit (serve-http — last boundary sweep), round 12
   (import).
+
+- [x] **Tick 46 (2026-12-12) — docs freshness + both agents land round 12 /
+  hnswlib probe; boundary campaign fully closed, concurrency campaign
+  first defect fixed.** Main session (tick task, non-overlapping docs):
+  test-count claims in README.md:31 and COMPETITIVE_LANDSCAPE.md:89
+  refreshed 967 → 1,293 (counted from clean `git archive HEAD`
+  collection; live-tree count matched, agents' WIP had not changed it).
+  Backlog historical 967 mentions kept as records.
+- [x] **hnswlib update membership probe (serve-http, `3c039e8` pins +
+  `a02f0d1` fix) — REACHABLE, it was broken end-to-end.** `HnswlibIndex`
+  `mid in self.index` raised `TypeError` on EVERY `update()` call in
+  this hnswlib build (no `__contains__`): `store.update_memory` on any
+  hnsw home committed the row, then raised via `_after_commit`. Fixed
+  with `_has_label` using `get_items` (RuntimeError = absent), capacity
+  semantics unchanged. Store-level pin in `test_issue_fixes.py` written
+  failing-first. Main-session verified diff + tests (170 passed across
+  `test_hardening.py` + `test_issue_fixes.py`, ruff clean).
+- [x] **Round 12 concurrency, first defect (import, `608e7ba` stress +
+  `4f919e1` fix).** `MemoryStore.close()` was not exactly-once: racing/
+  duplicate closes leaked raw `sqlite3.ProgrammingError` from a second
+  flush on the closed connection, and ops arriving after close hit the
+  dead connection raw. Now: first caller wins under `_op_lock`, sets
+  `_closed`, flushes/closes; duplicates no-op; the `@_serialized` gate
+  refuses outermost calls on a closed store with `StoreError` OMN-005
+  (nesting-aware via lock ownership so `remember→remember_many` and
+  `close→flush` continuations are unaffected; `close()` itself exempt);
+  `_commit_or_rollback` tolerates rollback on a closed connection.
+  In-flight ops finish atomically; committed rows survive reopen.
+  Deterministic stress in `test_hardening.py` (155 collected there now).
+  Main-session verified diff + tests.
+- [ ] Held for batched push: `3c039e8`, `a02f0d1`, `608e7ba`, `4f919e1`,
+  `ead2295` (+ this entry). CI run 48895013706 on `d558574` in flight
+  (monitor `bswl03wor`); push when it completes green.
