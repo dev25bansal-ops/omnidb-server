@@ -242,7 +242,12 @@ def import_skill(store, path: str | Path, overwrite: bool = False,
             except ValueError as exc:
                 raise StoreError(f"{_MANIFEST} is not valid JSON ({exc})", E_TYPE) from exc
             _validate_manifest(manifest)
-            memories = _parse_memory_lines(_read_member(zf, _MEMORIES).decode("utf-8"))
+            try:
+                memories_text = _read_member(zf, _MEMORIES).decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise StoreError(
+                    f"{_MEMORIES} is not valid UTF-8 ({exc})", E_TYPE) from exc
+            memories = _parse_memory_lines(memories_text)
     except zipfile.BadZipFile as exc:
         raise StoreError(f"not a valid skill bundle zip: {exc}", E_TYPE) from exc
     except OSError as exc:
