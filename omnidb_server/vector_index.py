@@ -277,6 +277,17 @@ class HnswlibIndex:
             self.cap = max(needed * 2, self.cap * 2)
             self.index.resize_index(self.cap)
 
+    def _has_label(self, mid: int) -> bool:
+        """Membership via the index's own API: hnswlib.Index is not a
+        container in this build (`mid in index` raises TypeError), and
+        get_items raises RuntimeError for a missing label. get_ids_list
+        is the read-side membership oracle (indexed_ids uses it too)."""
+        try:
+            self.index.get_items([mid])
+            return True
+        except RuntimeError:
+            return False
+
     def update(self, mid: int, vec) -> None:
         # this hnswlib build treats a re-add of an existing label as an update
         mid = int(_require_ids([mid])[0])
@@ -285,7 +296,7 @@ class HnswlibIndex:
         # index; only a genuinely new label needs capacity. Reserving
         # unconditionally would double the graph on every content revision,
         # which is the common case for an update-heavy workload.
-        if mid not in self.index:
+        if not self._has_label(mid):
             self._ensure_capacity(1)
         vec_arr = np.ascontiguousarray([vec_row], dtype=np.float32)
         self.index.add_items(vec_arr, [mid], num_threads=1)
