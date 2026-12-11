@@ -1,7 +1,11 @@
-"""Unit tests for MultiTenantIndexRouter (MT-06 Phase 1).
+"""Boundary pins for the vector index entry points (vector_index.py).
 
-This module tests the router in isolation from MemoryStore, so each turn can
-verify the router itself is correct before we integrate it into store.py.
+Every public entry point — BruteForceIndex, HnswlibIndex,
+MultiTenantIndexRouter, open_vector_index — must surface bad input as
+VectorIndexError (the module's typed taxonomy, which the CLI handles and
+the store-open fallbacks catch), never as a raw numpy broadcast error or
+hnswlib RuntimeError/TypeError. Router tenant validation (TenantError) is
+the one deliberate non-VectorIndexError surface.
 """
 from __future__ import annotations
 
@@ -13,10 +17,158 @@ import pytest
 
 from omnidb_server.tenancy import TenantError
 from omnidb_server.vector_index import (
+    BruteForceIndex,
+    HnswlibIndex,
     MultiTenantIndexRouter,
     VectorIndexError,
     make_multi_tenant_router,
+    open_vector_index,
 )
+
+
+def _vecs(*rows):
+    import numpy as np
+    return np.asarray(rows, dtype=np.float32)
+
+
+@pytest.mark.parametrize("dim", [0, -1, "4", 4.5, None, True], ids=[
+    "zero", "negative", "str", "float", "none", "bool",
+])
+def test_brute_ctor_rejects_bad_dim(tmp_path, dim):
+    with pytest.raises(VectorIndexError):
+        BruteForceIndex(tmp_path / "b.npz", dim)
+
+
+@pytest.mark.parametrize("dim", [0, -1, "4", 4.5, None, True], ids=[
+    "zero", "negative", "str", "float", "none", "bool",
+])
+def test_hnsw_ctor_rejects_bad_dim(tmp_path, dim):
+    pytest.importorskip("hnswlib")
+
+    with pytest.raises(VectorIndexError):
+        HnswlibIndex(tmp_path / "h.hnsw", dim)
+
+
+@pytest.mark.parametrize("dim", [0, -1, "4", None], ids=[
+    "zero", "negative", "str", "none",
+])
+def test_router_ctor_rejects_bad_dim(tmp_path, dim):
+    with pytest.raises(VectorIndexError):
+        MultiTenantIndexRouter(tmp_path, dim)
+
+
+@pytest.mark.parametrize("kind", ["bogus", "", None, 42], ids=[
+    "bogus", "empty", "none", "int",
+])
+def test_open_vector_index_rejects_bad_kind(tmp_path, kind):
+
+    with pytest.raises(VectorIndexError):
+        open_vector_index(tmp_path, kind, 4, 0)
+
+
+@pytest.fixture
+def _brute(tmp_path):
+    index = BruteForceIndex(tmp_path / "b.npz", 4)
+    index.add([1, 2], _vecs([1, 0, 0, 0], [0, 1, 0, 0]))
+    return index
+
+
+def test_brute_add_rejects_dim_mismatch(_brute):
+    with pytest.raises(VectorIndexError, match="dim"):
+        _brute.add([3], _vecs([1, 0, 0]))
+
+
+def test_brute_add_rejects_length_mismatch(_brute):
+    with pytest.raises(VectorIndexError, match="ids/vecs"):
+        _brute.add([4, 5], _vecs([1, 0, 0, 0]))
+
+
+def test_brute_add_rejects_non_int_ids(_brute):
+    with pytest.raises(VectorIndexError, match="ids"):
+        _brute.add(["a"], _vecs([1, 0, 0, 0]))
+
+
+def test_brute_update_rejects_bad_dim_and_id(_brute):
+    with pytest.raises(VectorIndexError, match="dim"):
+        _brute.update(1, _vecs([1, 0, 0])[0])
+    with pytest.raises(VectorIndexError, match="id"):
+        _brute.update("x", _vecs([1, 0, 0, 0])[0])
+
+
+def test_brute_remove_rejects_non_int_ids(_brute):
+    with pytest.raises(VectorIndexError, match="ids"):
+        _brute.remove(["x"])
+
+
+def test_brute_query_rejects_bad_shape(_brute):
+    import numpy as np
+
+    with pytest.raises(VectorIndexError, match="dim"):
+        _brute.query(np.zeros(3, dtype=np.float32), 2)
+    with pytest.raises(VectorIndexError, match="dim"):
+        _brute.query(np.zeros((2, 4), dtype=np.float32), 2)
+
+
+@pytest.fixture
+def _hnsw(tmp_path):
+    pytest.importorskip("hnswlib")
+
+    index = HnswlibIndex(tmp_path / "h.hnsw", 4, count_hint=16)
+    index.add([1, 2], _vecs([1, 0, 0, 0], [0, 1, 0, 0]))
+    return index
+
+
+def test_hnsw_add_rejects_dim_mismatch(_hnsw):
+    with pytest.raises(VectorIndexError, match="dim"):
+        _hnsw.add([3], _vecs([1, 0, 0]))
+
+
+def test_hnsw_add_rejects_length_mismatch(_hnsw):
+    with pytest.raises(VectorIndexError, match="ids/vecs"):
+        _hnsw.add([4, 5], _vecs([1, 0, 0, 0]))
+
+
+def test_hnsw_add_rejects_non_int_ids(_hnsw):
+    with pytest.raises(VectorIndexError, match="ids"):
+        _hnsw.add(["a"], _vecs([1, 0, 0, 0]))
+
+
+def test_hnsw_update_rejects_bad_dim(_hnsw):
+    with pytest.raises(VectorIndexError, match="dim"):
+        _hnsw.update(1, _vecs([1, 0, 0])[0])
+
+
+def test_hnsw_query_rejects_bad_dim(_hnsw):
+    import numpy as np
+
+    with pytest.raises(VectorIndexError, match="dim"):
+        _hnsw.query(np.zeros(3, dtype=np.float32), 2)
+
+
+def test_hnsw_ef_search_is_clamped_not_rejected(tmp_path):
+    """ef<=0 has a documented floor (max(ef, 16)) — not an error surface."""
+    pytest.importorskip("hnswlib")
+
+    index = HnswlibIndex(tmp_path / "e.hnsw", 4, ef_search=0)
+    index.add([1], _vecs([1, 0, 0, 0]))
+    assert index.query(_vecs([1, 0, 0, 0])[0], 1)
+
+
+def test_router_add_bad_dim_surfaces_vector_index_error(tmp_path):
+    router = MultiTenantIndexRouter(tmp_path, 4, kind="brute")
+    with pytest.raises(VectorIndexError):
+        router.add([9], _vecs([1, 0, 0]), tenant="acme")
+
+
+@pytest.mark.parametrize("tenant", ["", None, 42], ids=[
+    "empty", "none", "int",
+])
+def test_router_rejects_non_string_tenant(tmp_path, tenant):
+    router = MultiTenantIndexRouter(tmp_path, 4, kind="brute")
+    with pytest.raises(TenantError):
+        router.add([1], _vecs([1, 0, 0, 0]), tenant=tenant)
+
+
 
 
 class TestMultiTenantIndexRouterBasics:
