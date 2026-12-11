@@ -214,3 +214,10 @@ impact-per-effort. Check items off as they land; note the commit.
   typed fastembed `TextEmbedding` (imported under TYPE_CHECKING so stdio
   deployments still never import fastembed) and `_shared_fastembed_model`
   is annotated. mypy clean over 29 files; full suite 962 passed/5 skipped.
+- 2026-12-11 — CI trigger repair (loop tick 23): `.github/workflows/ci.yml`
+  triggered only on pushes to `main`, but the default branch is `master`
+  and all development lands on `bench/cluster-bootstrap-partial-corr` — so
+  the advertised gates (ruff, mypy, coverage, mutation, hnsw-required)
+  never ran where the work happens. Trigger now covers `master` and all
+  branches (`'**'`); both workflows validated as YAML. First CI run on the
+  working branch to be watched after push.
