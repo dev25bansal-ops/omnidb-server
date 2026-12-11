@@ -358,9 +358,10 @@ def main(argv: list[str] | None = None) -> int:
         from .db import DbError
         from .embeddings import EmbeddingError
         from .store import StoreError
+        from .tenancy import TenantError
         from .vector_index import VectorIndexError
         if isinstance(exc, (StoreError, DbError, EmbeddingError,
-                            VectorIndexError, ConfigError)):
+                            VectorIndexError, ConfigError, TenantError)):
             print(f"omnidb-server: error: {exc}", file=sys.stderr)
             return 2
         raise
