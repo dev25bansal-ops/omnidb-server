@@ -7,6 +7,7 @@ from pathlib import Path
 from conftest import make_store
 
 from omnidb_server import cli, doctor, portability
+from omnidb_server import db as dbmod
 from omnidb_server.embeddings import Embedder
 from omnidb_server.server import _acquire_home_lock, _release_home_lock
 
@@ -235,3 +236,102 @@ def test_snapshot_rotation_reports_prune_failure_without_failing_backup(tmp_path
     assert "in use" in report["prune_errors"][0]
     assert "in use" in capsys.readouterr().err
     store.close()
+
+
+def test_doctor_reports_unreadable_database_without_raising(tmp_path):
+    """A garbage omnidb.db is exactly when the operator runs doctor: both
+    sqlite-peek checks must fail closed with a readable detail, the report
+    must still be returned (never raise), and overall ok must be False."""
+    db_path = tmp_path / "omnidb.db"
+    db_path.write_bytes(b"not a sqlite database at all" * 8)
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    assert report["ok"] is False
+    index = report["checks"]["index"]
+    recovery = report["checks"]["recovery"]
+    assert index["ok"] is False
+    assert "cannot read omnidb.db" in index["detail"]
+    assert recovery["ok"] is False
+    assert "cannot read meta" in recovery["detail"]
+    # The healthy checks still ran: a corrupt database does not take the
+    # rest of the report down with it.
+    assert report["checks"]["home"]["ok"] is True
+    assert report["checks"]["lock"]["ok"] is True
+
+
+def test_doctor_cli_returns_4_for_unreadable_database(tmp_path, capsys):
+    (tmp_path / "omnidb.db").write_bytes(b"\x00garbage" * 64)
+
+    assert cli.main(["doctor", "--home", str(tmp_path)]) == 4
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False
+    assert "cannot read omnidb.db" in report["checks"]["index"]["detail"]
+    assert "cannot read meta" in report["checks"]["recovery"]["detail"]
+
+
+def test_doctor_reports_config_error_and_still_checks_the_rest(tmp_path, capsys):
+    """An invalid omnidb.toml fails only the embedder check: the database
+    checks (against the CLI home, since cfg never resolved) still run, and
+    the CLI maps the report to exit code 4."""
+    (tmp_path / "omnidb.toml").write_text("bogus_key = 1\n", encoding="utf-8")
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    assert report["ok"] is False
+    embedder = report["checks"]["embedder"]
+    assert embedder["ok"] is False
+    assert "config error" in embedder["detail"]
+    for name in ("index", "recovery", "home", "disk", "lock"):
+        assert name in report["checks"]
+
+    assert cli.main(["doctor", "--home", str(tmp_path)]) == 4
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+
+
+def test_doctor_reports_synmalformed_toml_as_config_error(tmp_path):
+    (tmp_path / "omnidb.toml").write_text("embedder = [\n", encoding="utf-8")
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    assert report["ok"] is False
+    assert report["checks"]["embedder"]["ok"] is False
+    assert "config error" in report["checks"]["embedder"]["detail"]
+
+
+def test_doctor_pending_recovery_markers_stay_informational(tmp_path):
+    """Every recovery marker set at once: recovery stays ok (the next open
+    heals it) and the detail names each marker. ``reembed_pending`` carries
+    the real JSON payload shape, not a bare flag."""
+    conn = dbmod.connect(tmp_path)
+    conn.close()
+    store = make_store(tmp_path)
+    store.close()
+    _set_meta(tmp_path, "index_dirty", "1")
+    _set_meta(tmp_path, "pending_reembed", "[7, 8]")
+    _set_meta(tmp_path, "reembed_pending", '{"embedder": "other", "dim": 8}')
+    _set_meta(tmp_path, "compaction_due", "1")
+
+    report = doctor.run_doctor(str(tmp_path))
+    recovery = report["checks"]["recovery"]
+
+    assert report["ok"] is True
+    assert recovery["ok"] is True
+    for marker in ("index_dirty", "pending_reembed", "reembed_pending",
+                   "compaction_due"):
+        assert marker in recovery["detail"]
+
+
+def test_doctor_index_kind_is_unset_before_vec_kind_and_named_after(tmp_path):
+    conn = dbmod.connect(tmp_path)
+    conn.close()
+
+    report = doctor.run_doctor(str(tmp_path))
+    assert report["checks"]["index"]["ok"] is True
+    assert "kind=unset" in report["checks"]["index"]["detail"]
+
+    _set_meta(tmp_path, "vec_kind", "hnsw")
+    report = doctor.run_doctor(str(tmp_path))
+    assert report["checks"]["index"]["ok"] is True
+    assert "kind=hnsw" in report["checks"]["index"]["detail"]
