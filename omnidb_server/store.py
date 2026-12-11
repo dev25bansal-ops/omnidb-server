@@ -210,6 +210,17 @@ def _serialized(method):
         if tenant is not None:
             validate_tenant_id(tenant)
         with self._op_lock:
+            # Re-check after acquiring: a thread that passed the entry
+            # check above while the store was open may have blocked here
+            # while close() ran to completion (conn closed). Without this
+            # it would proceed into method() and touch the dead connection
+            # raw. Nested calls (owns at entry) are continuations of an
+            # admitted operation -- close()->flush() legitimately runs
+            # with _closed already set but the conn still open.
+            if (getattr(method, "__name__", None) != "close"
+                    and not owns
+                    and getattr(self, "_closed", False)):
+                raise StoreError("store is closed", E_CONSTRAINT)
             return method(self, *args, **kwargs)
     return wrapper
 
@@ -540,7 +551,7 @@ class MemoryStore:
         set_meta(self.conn, "index_dirty", "1")
 
     def _persist_index(self) -> None:
-        if self._read_only or getattr(self, "_closed", False):
+        if self._read_only:
             return
         self.index.persist()
         set_meta(self.conn, "index_dirty", "0")
@@ -596,9 +607,14 @@ class MemoryStore:
 
     def checkpoint(self) -> None:
         """PASSIVE WAL checkpoint; tolerated when a concurrent reader blocks it."""
-        if getattr(self, "_closed", False):
-            return
+        owns = self._op_lock._is_owned()
         with self._op_lock:
+            # Bare (not @_serialized): same post-acquire closed re-check as
+            # the gate. A nested checkpoint under flush() during close()
+            # (owns at entry, conn still open) proceeds; an outermost one
+            # arriving after close fails typed, never raw on the dead conn.
+            if not owns and getattr(self, "_closed", False):
+                raise StoreError("store is closed", E_CONSTRAINT)
             try:
                 self.conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
             except sqlite3.OperationalError:
