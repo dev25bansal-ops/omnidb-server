@@ -44,8 +44,11 @@ impact-per-effort. Check items off as they land; note the commit.
 
 ## P3 — scale/eval credibility
 
-- [ ] Publish LoCoMo/LongMemEval numbers via the bench harness
-      (honest protocol; even modest numbers beat absence)
+- [x] Publish LoCoMo numbers via the bench harness — turn-level evidence
+      retrieval smoke (NOT QA accuracy) in bench/locomo-results.md;
+      hashing-embedder floor recorded, fastembed follow-up remains below
+- [ ] LongMemEval retrieval numbers (evidence-session hit rates; QA accuracy
+      needs a reader LLM and is out of scope for the harness)
 - [ ] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
       (bench/baseline.py extension)
 - [ ] PyPI publish checklist (0.1.3 is installable per README claim;
@@ -119,3 +122,11 @@ impact-per-effort. Check items off as they land; note the commit.
   (creation window, unconsolidated-episode backlog, entity-tagged rows,
   access totals). Existing keys unchanged; CLI prints the richer JSON as-is.
   4 new tests; full suite 923 passed.
+- 2026-12-11 — P3 LoCoMo retrieval smoke (loop tick 12): added
+  `bench/locomo_retrieval.py` (one store per conversation, one memory per
+  turn, categories 1-4 with evidence; category 5/no-evidence excluded and
+  counted). Full hashing-embedder run: 5,882 turns, 1,531 questions,
+  hit@10 0.2129 / recall@10 0.1726 / MRR 0.0601 -- a plumbing floor, not QA
+  accuracy and not a semantic claim. Results in bench/locomo-results.md +
+  bench/locomo-retrieval-results.json; dataset itself not vendored (CC-BY-NC).
+  7 harness tests; dataset-free suite unaffected.

@@ -1,0 +1,184 @@
+{
+  "benchmark": "LoCoMo10 turn-level evidence retrieval (smoke protocol)",
+  "not_qa_accuracy": true,
+  "dataset_source": "snap-research/locomo data/locomo10.json (CC-BY-NC-4.0)",
+  "embedder_note": "Uses the store config resolved in this environment; report the embedder with any published numbers.",
+  "conversations": [
+    {
+      "sample_id": "conv-26",
+      "turns": 419,
+      "evaluated_questions": 149,
+      "n": 149,
+      "hit@1": 0.0336,
+      "hit@5": 0.094,
+      "hit@10": 0.1812,
+      "mrr": 0.0662,
+      "recall@5": 0.0761,
+      "recall@10": 0.1454
+    },
+    {
+      "sample_id": "conv-30",
+      "turns": 369,
+      "evaluated_questions": 81,
+      "n": 81,
+      "hit@1": 0.037,
+      "hit@5": 0.0741,
+      "hit@10": 0.2469,
+      "mrr": 0.0694,
+      "recall@5": 0.0566,
+      "recall@10": 0.213
+    },
+    {
+      "sample_id": "conv-41",
+      "turns": 663,
+      "evaluated_questions": 152,
+      "n": 152,
+      "hit@1": 0.0132,
+      "hit@5": 0.0987,
+      "hit@10": 0.1974,
+      "mrr": 0.0529,
+      "recall@5": 0.0839,
+      "recall@10": 0.1581
+    },
+    {
+      "sample_id": "conv-42",
+      "turns": 629,
+      "evaluated_questions": 199,
+      "n": 199,
+      "hit@1": 0.0251,
+      "hit@5": 0.1055,
+      "hit@10": 0.206,
+      "mrr": 0.0659,
+      "recall@5": 0.0735,
+      "recall@10": 0.1619
+    },
+    {
+      "sample_id": "conv-43",
+      "turns": 680,
+      "evaluated_questions": 178,
+      "n": 178,
+      "hit@1": 0.0169,
+      "hit@5": 0.1067,
+      "hit@10": 0.2303,
+      "mrr": 0.0641,
+      "recall@5": 0.0835,
+      "recall@10": 0.1931
+    },
+    {
+      "sample_id": "conv-44",
+      "turns": 675,
+      "evaluated_questions": 123,
+      "n": 123,
+      "hit@1": 0.0488,
+      "hit@5": 0.1138,
+      "hit@10": 0.2195,
+      "mrr": 0.0813,
+      "recall@5": 0.0874,
+      "recall@10": 0.1686
+    },
+    {
+      "sample_id": "conv-47",
+      "turns": 689,
+      "evaluated_questions": 150,
+      "n": 150,
+      "hit@1": 0.0,
+      "hit@5": 0.0467,
+      "hit@10": 0.1467,
+      "mrr": 0.0261,
+      "recall@5": 0.0372,
+      "recall@10": 0.1333
+    },
+    {
+      "sample_id": "conv-48",
+      "turns": 681,
+      "evaluated_questions": 191,
+      "n": 191,
+      "hit@1": 0.0052,
+      "hit@5": 0.1257,
+      "hit@10": 0.2199,
+      "mrr": 0.0617,
+      "recall@5": 0.1038,
+      "recall@10": 0.179
+    },
+    {
+      "sample_id": "conv-49",
+      "turns": 509,
+      "evaluated_questions": 153,
+      "n": 153,
+      "hit@1": 0.0131,
+      "hit@5": 0.098,
+      "hit@10": 0.2157,
+      "mrr": 0.0534,
+      "recall@5": 0.0676,
+      "recall@10": 0.1557
+    },
+    {
+      "sample_id": "conv-50",
+      "turns": 568,
+      "evaluated_questions": 155,
+      "n": 155,
+      "hit@1": 0.0129,
+      "hit@5": 0.1226,
+      "hit@10": 0.2774,
+      "mrr": 0.0656,
+      "recall@5": 0.0946,
+      "recall@10": 0.2323
+    }
+  ],
+  "totals": {
+    "conversations": 10,
+    "turns": 5882,
+    "evaluated_questions": 1531,
+    "excluded_category_5": 446,
+    "excluded_no_evidence": 4,
+    "missing_evidence_refs": 10
+  },
+  "overall": {
+    "n": 1531,
+    "hit@1": 0.0189,
+    "hit@5": 0.1006,
+    "hit@10": 0.2129,
+    "mrr": 0.0601,
+    "recall@5": 0.0779,
+    "recall@10": 0.1726
+  },
+  "by_category": {
+    "1": {
+      "n": 281,
+      "hit@1": 0.0391,
+      "hit@5": 0.1637,
+      "hit@10": 0.3203,
+      "mrr": 0.101,
+      "recall@5": 0.0587,
+      "recall@10": 0.1378
+    },
+    "2": {
+      "n": 320,
+      "hit@1": 0.025,
+      "hit@5": 0.1375,
+      "hit@10": 0.2625,
+      "mrr": 0.0779,
+      "recall@5": 0.1359,
+      "recall@10": 0.2536
+    },
+    "3": {
+      "n": 89,
+      "hit@1": 0.0,
+      "hit@5": 0.0787,
+      "hit@10": 0.1685,
+      "mrr": 0.0374,
+      "recall@5": 0.0431,
+      "recall@10": 0.1111
+    },
+    "4": {
+      "n": 841,
+      "hit@1": 0.0119,
+      "hit@5": 0.0678,
+      "hit@10": 0.1629,
+      "mrr": 0.0421,
+      "recall@5": 0.066,
+      "recall@10": 0.1599
+    }
+  },
+  "took_s": 4.35
+}
