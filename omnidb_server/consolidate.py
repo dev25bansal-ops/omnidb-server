@@ -317,9 +317,21 @@ def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
         existing_id = _candidates_for(fact_agent).match(store, fact)
         if existing_id is not None:
             if not dry_run:
-                store.update_memory(existing_id, content=fact,
-                                    metadata={"confidence": confidence},
-                                    tenant=tenant)
+                # ADD-only contract (docs/consolidation-contract.md): the one
+                # non-append write consolidation makes is this dedup refresh.
+                # It rewrites the matched row's content with the newest fact
+                # wording and MERGES provenance keys into its metadata --
+                # it never deletes, supersedes, or drops a row, and the
+                # merged metadata keeps every pre-existing key (origin,
+                # source_episodes, entities, ...). Recording the producing
+                # chunk here means a row that entered the store directly is
+                # tagged as consolidation-touched from its first refresh on.
+                store.update_memory(
+                    existing_id, content=fact,
+                    metadata={"origin": "consolidation",
+                              "confidence": confidence,
+                              "source_episodes": fact_source_ids},
+                    tenant=tenant)
             deduplicated += 1
             continue
         if not dry_run:

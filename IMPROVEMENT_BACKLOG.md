@@ -33,7 +33,7 @@ impact-per-effort. Check items off as they land; note the commit.
 
 ## P2 — Tier-1 differentiators worth stealing
 
-- [ ] Mem0-style ADD-only extraction mode in consolidation (append facts,
+- [x] Mem0-style ADD-only extraction mode in consolidation (append facts,
       never delete) — already the design intent; document + test the contract
 - [ ] Temporal reasoning in recall scoring: boost rows whose metadata
       timestamps are "current" for present-tense queries (needs a signal)
@@ -93,3 +93,9 @@ impact-per-effort. Check items off as they land; note the commit.
   recall preserved; tombstones, vectors, last_accessed_ms, edge timestamps
   and per-record tenant deliberately dropped; backup is the lossless path).
   3 new tests pin the lossy corners; full suite 882 passed.
+- 2026-12-11 — P2 ADD-only consolidation contract (loop tick 8): documented
+  in docs/consolidation-contract.md; the dedup refresh now merges full
+  provenance (`origin`/`confidence`/`source_episodes`) instead of confidence
+  alone, so a directly-written row is tagged from its first refresh.
+  3 new contract tests (never-delete, provenance merge, contradiction
+  coexistence); full suite 885 passed.
