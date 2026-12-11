@@ -1110,6 +1110,10 @@ class MemoryStore:
 
         text = spec.get("text") or text
         semantic = spec.get("semantic") or semantic
+        if text is not None and not isinstance(text, str):
+            raise StoreError("query text must be a string", E_TYPE)
+        if semantic is not None and not isinstance(semantic, str):
+            raise StoreError("query text must be a string", E_TYPE)
         graph_from = spec.get("graph_from") if spec.get("graph_from") is not None else graph_from
         if graph_from is not None:
             graph_from = _require_int_id(graph_from, "graph_from")
@@ -1259,6 +1263,8 @@ class MemoryStore:
                k_fetch: int | None = None, agent_id: str | None = None,
                reranker: str | None = None, tenant: str = "default",
                as_of: int | None = None) -> list[dict]:
+        if not isinstance(query, str):
+            raise StoreError("query text must be a string", E_TYPE)
         if isinstance(k, bool) or not isinstance(k, int):
             raise StoreError("k must be an integer >= 1", E_TYPE)
         if k_fetch is not None and k_fetch:
