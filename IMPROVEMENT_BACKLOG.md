@@ -21,7 +21,7 @@ impact-per-effort. Check items off as they land; note the commit.
 
 ## P1 — Tier-2 feature parity gaps
 
-- [ ] Typed edge labels beyond strings? (memory-graph: SOLVES/CAUSES/…)
+- [x] Typed edge labels beyond strings? (memory-graph: SOLVES/CAUSES/…)
       — OmniDB already stores labels; add named presets + docs, not schema
 - [x] Temporal/as-of queries (memory-graph, Zep): `related(as_of=ms)`,
       `query({as_of})` filtering on created_ms / validity window
@@ -82,3 +82,9 @@ impact-per-effort. Check items off as they land; note the commit.
   Verified the PyPI package `omnidb-server` 0.1.3 genuinely exists upstream.
   Publishing itself needs the user's interactive GitHub login. Full suite
   874 passed.
+- 2026-12-11 — P1 edge-label presets (loop tick 6): `labels.py` names the
+  shared vocabulary (`related` default unchanged, plus supports/contradicts/
+  causes/solves/depends_on/context/derived_from/supersedes/references);
+  presets surface in `schema()` under `edge_label_presets` and in the
+  `related` tool docstring. Advisory only — any string remains a legal label,
+  no schema change. 5 new tests; full suite 879 passed.

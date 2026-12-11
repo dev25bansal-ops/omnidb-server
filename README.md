@@ -86,7 +86,7 @@ override so the ~100MB model downloads once and never again. Minimal version:
 | `update_memory(memory_id, content, metadata)` | edit content (re-embeds + reindexes via FTS trigger) and/or merge metadata |
 | `search(sql)` | read-only SELECT/WITH escape hatch against SQLite |
 | `schema()` | tables, column notes, and copy-runnable example queries for `search` |
-| `related(memory_id, max_hops, label, as_of)` | undirected graph walk (recursive CTE, cycle-safe, hops clamped 1-8); `as_of` also blocks traversal *through* future nodes |
+| `related(memory_id, max_hops, label, as_of)` | undirected graph walk (recursive CTE, cycle-safe, hops clamped 1-8); `as_of` also blocks traversal *through* future nodes. `label` filters one edge label — free-form strings stay legal, but the named presets (`related`, `supports`, `contradicts`, `causes`, `solves`, `depends_on`, `context`, `derived_from`, `supersedes`, `references`) are the shared vocabulary, listed with meanings by the `schema` tool under `edge_label_presets` |
 | `query(spec, k)` | **the unified surface**: one ranked list from all four capabilities in one call. spec keys: `text`/`semantic` (dense+lexical query), `graph_from` (memory id to traverse from), `graph` `{hops, from}`, `kind`, `agent_id`, `filter_metadata` (exact equality), `min_score`, `as_of` (epoch ms temporal fence). Every row carries `sources` naming its contributing legs. Tenant always comes from the auth context; a spec smuggling `tenant` is rejected. |
 | `forget(memory_id)` / `forget_many(ids)` | soft delete one / many |
 | `consolidate(hours)` | episodic → semantic distillation |

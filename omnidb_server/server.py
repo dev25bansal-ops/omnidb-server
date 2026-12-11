@@ -115,7 +115,8 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
 
     @mcp.tool()
     async def schema() -> dict:
-        """Introspect the `search` surface: tables, column notes, and copy-runnable example queries."""
+        """Introspect the `search` surface: tables, column notes, copy-runnable
+        example queries, and the named edge-label presets (`edge_label_presets`)."""
         # Tenant-scoped (ADR-08 / W3-3): the lexical index is per-tenant, so the
         # example that names it must name the caller's own table.
         return await _call(store.schema, tenant=resolve_tenant())
@@ -126,6 +127,11 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
                       as_of: int | None = None) -> list[dict]:
         """Graph walk from a memory through its links (recursive CTE, undirected).
 
+        label restricts the walk to one edge label; the named presets
+        (related, supports, contradicts, causes, solves, depends_on,
+        context, derived_from, supersedes, references) are listed with
+        meanings by the `schema` tool under `edge_label_presets`. Any other
+        string is a legal label too.
         as_of (epoch ms) hides memories created after that instant, including
         as walk intermediates.
         """

@@ -17,6 +17,7 @@ from .config import Config
 from .db import SCHEMA_VERSION, get_meta, set_meta
 from .embeddings import Embedder
 from .entities import extract_entities
+from .labels import DEFAULT_LABEL, EDGE_LABEL_PRESETS
 from .tenancy import DEFAULT_TENANT, index_name, validate_tenant_id
 from .validation import validate_content, validate_trigger_patterns
 
@@ -907,7 +908,7 @@ class MemoryStore:
         return _with_took({"forgotten": forgotten, "missing": missing}, t0)
 
     @_serialized
-    def link(self, src: int, dst: int, label: str = "related",
+    def link(self, src: int, dst: int, label: str = DEFAULT_LABEL,
              tenant: str = "default") -> None:
         try:
             src, dst = int(src), int(dst)
@@ -1851,6 +1852,13 @@ class MemoryStore:
         return {
             "schema_version": SCHEMA_VERSION,
             "tables": tables,
+            # Named edge-label vocabulary (labels.py): free-form labels stay
+            # legal, but agents converge on these names so
+            # `related(label=...)` finds what `link` wrote. Advisory only.
+            "edge_label_presets": [
+                {"label": name, "meaning": meaning}
+                for name, meaning in EDGE_LABEL_PRESETS.items()
+            ],
             "notes": {
                 "memories": (
                     "one row per memory; kind is episodic|semantic|procedural; "
