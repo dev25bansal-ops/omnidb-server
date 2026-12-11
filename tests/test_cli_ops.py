@@ -7,6 +7,10 @@ and these tests are the only ones that exercise them through cli.main().
 And the `re-embed --embedder fastembed` load-failure surface: a model that
 cannot load (offline, bad HF_HOME, missing extra) must exit 2 with the
 remedy named, never a traceback.
+
+Finally, the handled-exception boundary: malformed TOML config, a corrupt
+or unreadable database file, and unwritable output paths are operator-input
+faults, so every command must surface them as exit 2 with a one-line error.
 """
 
 import json
@@ -253,3 +257,134 @@ def test_reembed_fastembed_load_failure_exits_2_without_traceback(
     # The target embedder is built before reembed_home opens the home, so a
     # failed load performs no writable initialization.
     assert not (home / "omnidb.db").exists()
+
+
+# --- handled-exception boundary ---------------------------------------------
+# cli.main catches (StoreError, DbError, EmbeddingError, VectorIndexError,
+# ConfigError, TenantError) -> exit 2. Everything below that used to escape
+# as a traceback is an operator-input fault (malformed config file, corrupt
+# database file, unwritable output path) and must join that tuple's class:
+# exit 2, "omnidb-server: error: ...", no Traceback. `doctor` is the
+# exception by design: it catches config errors itself and reports them in
+# its JSON payload with exit 4 (pinned in test_doctor_truthfulness.py).
+
+
+@pytest.fixture
+def _seeded_home(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    store = make_store(home)
+    store.remember("boundary probe row")
+    store.close()
+    return home
+
+
+@pytest.mark.parametrize("argv", [
+    ["config"],
+    ["stats"],
+    ["check"],
+    ["purge"],
+    ["remember", "x"],
+    ["recall", "q"],
+    ["compact"],
+    ["consolidate"],
+    ["export", "out.jsonl"],
+    ["import", "in.jsonl"],
+    ["skill", "list"],
+    ["query-log"],
+    ["query-stats"],
+    ["tenants"],
+    ["schema"],
+    ["briefing"],
+    ["backup", "snap"],
+    ["re-embed", "--embedder", "hashing", "--yes"],
+])
+def test_malformed_toml_exits_2_without_traceback(tmp_path, capsys, argv):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "omnidb.toml").write_text("not = [valid toml", encoding="utf-8")
+
+    rc = cli.main(argv + ["--home", str(home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "omnidb.toml" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("argv", [
+    ["stats"], ["check"], ["purge"], ["remember", "x"], ["recall", "q"],
+    ["export", "out.jsonl"],
+])
+def test_corrupt_or_unreadable_db_exits_2_without_traceback(tmp_path, capsys, argv):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "omnidb.db").write_bytes(b"garbage not sqlite")
+
+    rc = cli.main(argv + ["--home", str(home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "file is not a database" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("argv", [
+    ["stats"], ["check"], ["purge"], ["remember", "x"], ["recall", "q"],
+])
+def test_db_path_is_a_directory_exits_2_without_traceback(tmp_path, capsys, argv):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "omnidb.db").mkdir()
+
+    rc = cli.main(argv + ["--home", str(home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "unable to open database file" in err
+    assert "Traceback" not in err
+
+
+def test_export_to_unwritable_path_exits_2_without_traceback(
+        tmp_path, capsys, _seeded_home):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+
+    rc = cli.main(["export", str(blocker / "out.jsonl"),
+                   "--home", str(_seeded_home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "Traceback" not in err
+
+
+def test_backup_to_unwritable_dest_exits_2_without_traceback(
+        tmp_path, capsys, _seeded_home):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+
+    rc = cli.main(["backup", str(blocker / "snap"),
+                   "--home", str(_seeded_home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "Traceback" not in err
+
+
+def test_skill_export_to_unwritable_path_exits_2_without_traceback(
+        tmp_path, capsys, _seeded_home):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+
+    rc = cli.main(["skill", "export", "nope", str(blocker / "b.zip"),
+                   "--home", str(_seeded_home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "Traceback" not in err
