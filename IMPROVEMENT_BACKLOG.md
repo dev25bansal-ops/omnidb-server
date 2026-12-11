@@ -445,3 +445,30 @@ impact-per-effort. Check items off as they land; note the commit.
   held batch pushed through `28f0687`.** Monitor `bg4b6n117` closed;
   new monitor armed on the `28f0687` run. Agents still mid-task
   (process-concurrency probes; round 14) — no re-tasking this tick.
+- [x] **Tick 51 (2026-12-12) — sibling-caught durability regression fixed
+  (`b9498ab`); round 14 verified clean.** Serve-http's tick-47 sweep
+  report flagged `test_clean_open_skips_reconciliation` failing at its
+  pins-only baseline, attributing it to import's `4e0bdb3`. Main-session
+  bisect (clean archives): green at `755f046` + `f3b1fa4`, red
+  deterministically (8/8) from `4e0bdb3`. Root cause, two-layer:
+  (1) round-13's `_closed` guard in `_persist_index` fires during
+  `close()`'s own flush (`_closed=True` is set before flushing, conn
+  still open) → every clean shutdown silently skipped the sidecar
+  persist, leaving `index_dirty=1` and next-open always reconciling —
+  a silent durability/perf regression, healed each open so no data
+  loss, but violating the clean-open contract. (2) The guard existed
+  because the `@_serialized` entry check runs *before* the lock blocks:
+  a thread that passed while open could touch the dead conn after
+  close finished (the gate comment claimed otherwise — it was wrong).
+  Fix: post-acquire `_closed` re-check in the gate (entry-ownership
+  keyed; `close→flush` nested continuation still proceeds with conn
+  open), same pattern in bare `checkpoint()`; `_persist_index` guard
+  removed. Verified: clean-open pin + racing-flush pin pass together
+  (impossible under either prior version alone), 179 tests across
+  hardening+issue_fixes, stdio/memory/portability green, ruff clean.
+  CI 48899837902 (on `28f0687`) failed all jobs on this pin before the
+  fix. Import notified urgently (its file changed; disjoint lines) and
+  its round 14 accepted (`7d2bd9b`, clean probes, tests-only). Serve-http
+  re-tasked: HTTP transport re-sweep under the typed-error regime.
+  Held: `7d2bd9b`, `569b3a7` (serve-http process pins), `b9498ab` (+ this
+  entry) — push when CI monitor re-arms on the new HEAD.
