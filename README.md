@@ -89,6 +89,7 @@ override so the ~100MB model downloads once and never again. Minimal version:
 | `forget(memory_id)` / `forget_many(ids)` | soft delete one / many |
 | `consolidate(hours)` | episodic → semantic distillation |
 | `stats()` | counts, edges, embedder/index info, dead-ratio, all file sizes |
+| `briefing(agent_id, limit, kind)` | session briefing for a cold-waking agent: most recent memories overall and per kind, plus the most-accessed working set (tenant-fenced) |
 
 Error messages carry `OMN-*` codes from the original spec's taxonomy (`[OMN-020]` read-only violation, `[OMN-021]` not found, `[OMN-006]` dimension mismatch, `[OMN-011]` timeout, ...).
 

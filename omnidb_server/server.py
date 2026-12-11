@@ -173,6 +173,14 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
         """Database statistics: counts by kind, edges, embedder/index info, file sizes."""
         return await _call(store.stats, tenant=resolve_tenant())
 
+    @mcp.tool()
+    async def briefing(agent_id: str | None = None, limit: int = 10,
+                       kind: str | None = None) -> dict:
+        """Session briefing for an agent waking up cold: most recent memories
+        overall and per kind, plus the most-accessed working set. Tenant-fenced."""
+        return await _call(store.briefing, tenant=resolve_tenant(),
+                           agent_id=agent_id, limit=limit, kind=kind)
+
 
 def create_mcp(store):
     """Build the stdio MCP server.

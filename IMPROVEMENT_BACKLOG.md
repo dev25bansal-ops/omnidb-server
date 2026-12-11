@@ -20,7 +20,7 @@ impact-per-effort. Check items off as they land; note the commit.
       — OmniDB already stores labels; add named presets + docs, not schema
 - [x] Temporal/as-of queries (memory-graph, Zep): `related(as_of=ms)`,
       `query({as_of})` filtering on created_ms / validity window
-- [ ] Session briefing command (`briefing`): top recent memories by kind
+- [x] Session briefing command (`briefing`): top recent memories by kind
       for an agent waking up cold — CLI + MCP tool
 - [ ] Entity extraction on remember (Mem0): surface named entities into
       metadata so recall can match on them; offline-safe default
@@ -57,3 +57,8 @@ impact-per-effort. Check items off as they land; note the commit.
   every SQL leg, the dense-candidate filter, the graph both-endpoints join,
   and the related() walk (no traversal *through* future nodes). 6 new tests
   in tests/test_as_of_temporal.py; full suite 858 passed.
+- 2026-12-11 — P1 session briefing (loop tick 3): `briefing()` store method
+  (recent overall + per-kind + most-accessed, tenant-fenced, fixed-shape SQL
+  per SEC-A3-10), MCP `briefing` tool (12th tool; surface test updated), CLI
+  `briefing` (read-only path). 7 new tests in tests/test_briefing.py; full
+  suite 865 passed.

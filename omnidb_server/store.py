@@ -1632,6 +1632,77 @@ class MemoryStore:
         return payload
 
     @_serialized
+    def briefing(self, *, tenant: str = "default", agent_id: str | None = None,
+                 limit: int = 10, kind: str | None = None) -> dict:
+        """Session briefing: what an agent waking up cold should know first.
+
+        One tenant-fenced read returning (a) the most recent live memories
+        overall, (b) the most recent per kind (`episodic` / `semantic` /
+        `procedural`) so the briefing is never dominated by one kind, and
+        (c) the most frequently accessed live memories -- the working set.
+        This is memory-graph's `briefing` primitive, shaped for OmniDB's
+        schema: counts come from `stats`' fencing pattern (`_SELECTIVE` +
+        `tenant_id = ?`), rows are full memory dicts via `get`, and every
+        section is tenant-scoped (an optional `agent_id` narrows further).
+        `limit` bounds each section (clamped 1..50).
+        """
+        limit = max(1, min(int(limit), 50))
+        # Fixed-shape statements only (SEC-A3-10): the agent/kind filters are
+        # written out as literals, never spliced from a parameter. Each query
+        # is a tenant-fenced, live-rows SELECT with a constant ORDER BY.
+        def recent_ids(n: int) -> list[int]:
+            rows = self.conn.execute(
+                f"SELECT id FROM memories WHERE {_SELECTIVE} AND tenant_id = ? "
+                "AND (? IS NULL OR agent_id = ?) "
+                "ORDER BY created_ms DESC, id DESC LIMIT ?",
+                (tenant, agent_id, agent_id, n),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+
+        def recent_ids_by_kind(k: str, n: int) -> list[int]:
+            rows = self.conn.execute(
+                f"SELECT id FROM memories WHERE {_SELECTIVE} AND tenant_id = ? "
+                "AND (? IS NULL OR agent_id = ?) AND kind = ? "
+                "ORDER BY created_ms DESC, id DESC LIMIT ?",
+                (tenant, agent_id, agent_id, k, n),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+
+        def frequent_ids(n: int) -> list[int]:
+            rows = self.conn.execute(
+                f"SELECT id FROM memories WHERE {_SELECTIVE} AND tenant_id = ? "
+                "AND (? IS NULL OR agent_id = ?) "
+                "ORDER BY access_count DESC, id DESC LIMIT ?",
+                (tenant, agent_id, agent_id, n),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+
+        recent = recent_ids(limit)
+        by_kind: dict[str, list[int]] = {}
+        for k in ("episodic", "semantic", "procedural"):
+            if kind is not None and k != kind:
+                by_kind[k] = []
+                continue
+            by_kind[k] = recent_ids_by_kind(k, max(1, limit // 2))
+        frequent = frequent_ids(limit)
+
+        def materialise(ids: list[int]) -> list[dict]:
+            out = []
+            for mid in ids:
+                row = self.get(mid, tenant=tenant)
+                if row is not None:
+                    out.append(row)
+            return out
+
+        return {
+            "tenant": tenant,
+            "agent_id": agent_id,
+            "recent": materialise(recent),
+            "by_kind": {k: materialise(v) for k, v in by_kind.items()},
+            "most_accessed": materialise(frequent),
+        }
+
+    @_serialized
     def tenants(self) -> list[dict]:
         """Every tenant that owns at least one row in this home, with live and
         soft-deleted counts and a per-kind breakdown (ADR-08 observability).

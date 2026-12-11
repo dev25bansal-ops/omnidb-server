@@ -50,6 +50,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("tenant-key", parents=[common],
                    help="generate a tenant API key and its config entry")
     sub.add_parser("stats", parents=[common], help="print database statistics as JSON")
+    p_brief = sub.add_parser("briefing", parents=[common],
+                             help="session briefing: most recent memories overall "
+                                  "and per kind, plus the most-accessed working set (JSON)")
+    p_brief.add_argument("--agent-id", default=None)
+    p_brief.add_argument("--limit", type=int, default=10)
+    p_brief.add_argument("--kind", choices=("episodic", "semantic", "procedural"),
+                         default=None)
+    _add_tenant_flag(p_brief, "brief this tenant only (default: the caller's "
+                             "tenant)")
     sub.add_parser("tenants", parents=[common],
                    help="list every tenant in the home with live/soft-deleted counts "
                         "(single-tenant operator view; read-only)")
@@ -254,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         # every command that can mutate — including recall's access bump —
         # goes through the owned-stack helper and is refused BEFORE any
         # mutable initialization when another process holds the home.
-        if args.command in ("query-stats", "stats", "schema", "export",
+        if args.command in ("query-stats", "stats", "briefing", "schema", "export",
                    "query-log", "tenants"):
             store = open_read_only_store(cfg)
             try:
@@ -264,6 +273,11 @@ def main(argv: list[str] | None = None) -> int:
                         tenant=_tenant_flag(args)), indent=2))
                 elif args.command == "stats":
                     print(json.dumps(store.stats(), indent=2))
+                elif args.command == "briefing":
+                    print(json.dumps(store.briefing(
+                        tenant=_tenant_flag(args) or "default",
+                        agent_id=args.agent_id, limit=args.limit,
+                        kind=args.kind), indent=2))
                 elif args.command == "schema":
                     print(json.dumps(store.schema(), indent=2))
                 elif args.command == "export":

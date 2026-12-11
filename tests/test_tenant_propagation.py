@@ -71,11 +71,12 @@ def test_attach_tools_registers_the_whole_surface(store):
 
     # A named set rather than a bare count: the old `len(...) == 10` stopped
     # detecting an accidental removal the moment the surface legitimately grew
-    # (the unified `query` tool did exactly that). A named set catches both an
-    # addition and a removal, and the eleven names are legible.
+    # (the unified `query` tool did exactly that, and `briefing` since).
+    # A named set catches both an addition and a removal, and the twelve
+    # names are legible.
     assert {t for t in mcp.tools.keys()} == {
         "remember", "recall", "search", "schema", "related", "update_memory",
-        "forget", "forget_many", "consolidate", "stats", "query",
+        "forget", "forget_many", "consolidate", "stats", "query", "briefing",
     }, "the shared surface drifted"
 
 
