@@ -55,6 +55,36 @@ def test_link_to_soft_deleted_target_rejected(store):
         store.link(src, target)
 
 
+@pytest.mark.parametrize("bad_src, bad_dst", [
+    ("1", 2), (1, "2"),          # numeric strings coerce via int()
+    (1.9, 2), (1, 2.5),          # floats truncate via int()
+    (True, 2), (1, False),       # bools are ints: True -> 1, False -> 0
+    (None, 2), (1, None),        # already rejected, pinned for completeness
+], ids=["str-src", "str-dst", "float-src", "float-dst",
+        "bool-src", "bool-dst", "none-src", "none-dst"])
+def test_link_rejects_non_integer_endpoints(store, bad_src, bad_dst):
+    """link() must reject non-integer endpoint ids, never coerce them.
+
+    int() silently rewrites the caller's ids: int("1") succeeds,
+    int(1.9) truncates to 1, and int(True) is 1 — so a string/float/bool
+    endpoint links the *coerced* memory instead of failing, the same
+    silent-rewrite class import_jsonl had. The src/dst here are chosen so
+    every coerced value resolves to a real memory, which is what makes the
+    coercion observable: without the check, link() succeeds and writes an
+    edge rather than raising.
+    """
+    a = store.remember("link endpoint a")["id"]
+    b = store.remember("link endpoint b")["id"]
+    assert (a, b) == (1, 2)
+    # parametrize values already embed the real ids (1 and 2)
+    src, dst = bad_src, bad_dst
+    with pytest.raises(StoreError) as raised:
+        store.link(src, dst)
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    assert store.stats()["edges"] == 0
+
+
 def test_recency_clock_skew_no_overflow(tmp_path):
     clock = {"t": 1_700_000_000.0}
     st = make_store(tmp_path, now=lambda: clock["t"])
