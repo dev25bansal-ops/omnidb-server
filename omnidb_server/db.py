@@ -234,8 +234,13 @@ class DbError(RuntimeError):
 
 
 def connect(home: Path) -> sqlite3.Connection:
-    home.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(home / "omnidb.db", check_same_thread=False)
+    if not isinstance(home, Path):
+        raise DbError(f"home must be a Path, got {type(home).__name__}")
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(home / "omnidb.db", check_same_thread=False)
+    except (OSError, sqlite3.Error) as exc:
+        raise DbError(f"cannot open database in home {home}: {exc}") from exc
     conn.row_factory = sqlite3.Row
     try:
         # AUDIT-I17: reject unsupported homes before persistent PRAGMA changes.
@@ -260,6 +265,12 @@ def connect(home: Path) -> sqlite3.Connection:
         except sqlite3.OperationalError as exc:
             raise DbError(f"FTS5 is not available in this SQLite build: {exc}") from exc
         return conn
+    except DbError:
+        conn.close()
+        raise
+    except sqlite3.Error as exc:
+        conn.close()
+        raise DbError(f"cannot open database in home {home}: {exc}") from exc
     except BaseException:
         conn.close()
         raise
