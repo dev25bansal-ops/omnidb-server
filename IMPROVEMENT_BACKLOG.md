@@ -4,7 +4,7 @@ Derived from COMPETITIVE_LANDSCAPE.md (2026-12-11). Each item is sized so
 one 5-minute loop tick can ship it (or start it). Ordered by
 impact-per-effort. Check items off as they land; note the commit.
 
-## P0 — discoverability (why Tier-2 projects with 10–260★ win today)
+## P0 — discoverability (why Tier-2 projects with 13–261★ win today)
 
 - [x] Repo description + topics on GitHub (description was empty, topics [])
 - [x] Fix placeholder Documentation URL in pyproject.toml
@@ -90,6 +90,7 @@ impact-per-effort. Check items off as they land; note the commit.
   against the live 2025-12-11 schema (description 97/100 chars); README gained
   the `<!-- mcp-name: … -->` ownership token for the next PyPI release.
   Verified the PyPI package `omnidb-server` 0.1.3 genuinely exists upstream.
+  — superseded at tick 13: live PyPI has no 0.1.3 (latest 0.1.2).
   Publishing itself needs the user's interactive GitHub login. Full suite
   874 passed.
 - 2026-12-11 — P1 edge-label presets (loop tick 6): `labels.py` names the
@@ -221,3 +222,18 @@ impact-per-effort. Check items off as they land; note the commit.
   never ran where the work happens. Trigger now covers `master` and all
   branches (`'**'`); both workflows validated as YAML. First CI run on the
   working branch to be watched after push.
+- 2026-12-11 — subagent audit fixes (loop tick 24): the first CI run on
+  this branch failed every matrix job at the mypy step — the platform-
+  guarded `msvcrt.locking` call lacked the `# type: ignore[attr-defined]`
+  its `fcntl` twin already had, and the skipped coverage step failed the
+  job. Fixed and verified under win32/linux/darwin mypy simulation +
+  concurrency group added to CI. Reviewer fixes to tick-21 tests:
+  serve() signal handlers neutralised in-process, live-HTTP fixture
+  module-scoped to one daemon listener with an HTTP readiness probe.
+  Claims corrections (948→967 tests; three README figures re-derived from
+  bench/results.md cells; embedder-stamp wording; 13–261★ ranges; tick-5
+  PyPI claim marked superseded). Release workflow gained a
+  tag↔pyproject↔server.json↔package version-equality gate; duplicate
+  CHANGELOG [0.1.3] heading dated; dist/ rebuilt fresh (twine PASS,
+  LICENSE/NOTICE asserted in sdist). Mutation + hnsw CI jobs already
+  green on the tick-23 run.

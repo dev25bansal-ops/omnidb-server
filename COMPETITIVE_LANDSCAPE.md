@@ -1,7 +1,7 @@
 # OmniDB vs the world — where it is better, where it is not
 
 Research pass, 2026-12-11 (OmniDB-internal facts refreshed the same day
-through loop tick 19; competitor star counts remain fetch-time figures).
+through loop tick 23; competitor star counts remain fetch-time figures).
 Sources: GitHub (repo metadata + READMEs via `gh`/fetch), Hugging Face
 API, vendor docs. Star counts are live GitHub figures at fetch time.
 OmniDB facts are from the running code and committed bench artifacts
@@ -86,7 +86,7 @@ until the maintainer-gated PyPI upload and MCP Registry publish land.
    torn writes, and interrupted re-embeds — verified live (delete a
    tenant sidecar, reopen, recall still finds the row). Most Tier-2
    competitors document no equivalent.
-4. **Measured, gated engineering.** 948 tests, branch coverage ≥80%
+4. **Measured, gated engineering.** 967 tests, branch coverage ≥80%
    enforced in CI, a 38-mutant mutation gate at 100% over
    non-equivalent mutants, and a pre-registered 660-contrast held-out
    study (query-disjoint split frozen before any model ran, Holm
@@ -113,7 +113,7 @@ until the maintainer-gated PyPI upload and MCP Registry publish land.
   description, no topics, placeholder documentation URL in
   `pyproject.toml`) are fixed, and `server.json` is validated and ready —
   but the PyPI upload and MCP Registry publish are maintainer-gated, so
-  competitors with 26–261 stars and registry listings still win every
+  competitors with 13–261 stars and registry listings still win every
   discovery surface.
 - **Memory intelligence**: Mem0 (LLM extraction, entity linking,
   temporal reasoning) and Zep (bi-temporal facts, invalidation) *understand*

@@ -86,8 +86,17 @@ def _wait_until(predicate, timeout=10.0):
 
 @pytest.fixture()
 def serve_env(tmp_path, monkeypatch):
-    """Point serve()/build_stack at a fake store; restore the interval."""
+    """Point serve()/build_stack at a fake store; restore the interval.
+
+    Also neutralises signal registration for every test using this fixture:
+    serve() installs real handlers in the main thread, and an unrestored
+    handler pointing at a dead fake store would turn a later Ctrl-C into a
+    flush of the fake plus SystemExit(0) instead of KeyboardInterrupt.
+    Tests that assert on registration patch signal.signal themselves on
+    top of this (monkeypatch stacks; the inner patch wins).
+    """
     monkeypatch.setattr(srv, "_MAINTENANCE_INTERVAL_S", 0.05)
+    monkeypatch.setattr("signal.signal", lambda sig, handler: handler)
     created: dict = {}
 
     def fake_build_stack(cfg=None):
@@ -265,16 +274,17 @@ def test_release_home_lock_swallows_bad_fd(tmp_path):
 def test_maintenance_thread_is_daemon_and_stopped_on_exit(
         tmp_path, serve_env, monkeypatch):
     """The loop thread must not outlive serve() (daemon + stop event set)."""
-    threads_before = {t.name for t in threading.enumerate()}
-
     def on_run(store):
         assert _wait_until(
             lambda: any(t.name == "store-maintenance" and t.is_alive()
+                        and t.daemon
                         for t in threading.enumerate()))
 
     rc = _run_serve_until_mcp_exits(serve_env, tmp_path, monkeypatch, on_run)
     assert rc == 0
+    # Threads that were alive before the test may legitimately exit during
+    # it (their own stop events wake them); the invariant is only that no
+    # maintenance thread this serve() started survives it.
     assert _wait_until(
         lambda: not any(t.name == "store-maintenance" and t.is_alive()
                         for t in threading.enumerate()))
-    assert {t.name for t in threading.enumerate()} >= threads_before

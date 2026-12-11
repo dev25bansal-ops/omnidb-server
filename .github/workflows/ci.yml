@@ -7,6 +7,12 @@ on:
       - '**'
   pull_request:
 
+# A push to a PR branch matches BOTH triggers; cancel the superseded run
+# instead of paying for the full matrix twice per commit.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

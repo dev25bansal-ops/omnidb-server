@@ -409,7 +409,7 @@ misleading.
 - Consolidation facts carry `origin: "consolidation"`, `source_episodes`, and
 - `remember` bounds content at `max_content_chars` (default 100k, SEC-04) and
 
-## [0.1.3] — expanded notes
+## [0.1.3] — expanded notes (2026-09-20)
 
 ### Added
 

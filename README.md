@@ -28,7 +28,7 @@ research + adversarial review (see `../OmniDB Vault/`): an MCP memory/retrieval 
 | Crash recovery from rows | yes (reconciliation-on-open) | managed | manual | manual | undocumented | undocumented |
 | LLM cost per memory | none (offline default) | per extraction call | per extraction call | none (store only) | none/minimal | none (offline default) |
 | Ops to run | none (`pip install`) | account + keys | DB + LLM + app code | Docker/cloud | Bun + binary | `pip install` |
-| Published quality gates | 948 tests, ≥80% branch cov, 38-mutant gate, 660-contrast held-out study, LoCoMo + LongMemEval retrieval smokes | hosted benchmarks (platform ≠ OSS SDK) | reference servers only | vendor benchmarks | none public | none public |
+| Published quality gates | 967 tests, ≥80% branch cov, 38-mutant gate, 660-contrast held-out study, LoCoMo + LongMemEval retrieval smokes | hosted benchmarks (platform ≠ OSS SDK) | reference servers only | vendor benchmarks | none public | none public |
 | Scale ceiling | one agent session locally | managed, large | DB-dependent | massive/distributed | local | local |
 
 Honest limits: OmniDB stores and retrieves rows — it does not do LLM
@@ -159,7 +159,7 @@ single-tenant stdio runs as the implicit `default` tenant. See
 | `OMNIDB_EXTRACT_ENTITIES` | `True` | on `remember`, surface named entities (proper-noun spans, camelCase identifiers, URLs) into `metadata["entities"]` — deterministic, offline, no model or network. Caller-supplied `entities` in the metadata always win. Recall can match them via `query` `filter_metadata={"entities": "<name>"}` (membership on the list). |
 | `OMNIDB_HTTP_MAX_BODY_BYTES` / `OMNIDB_HTTP_RATE_PER_MINUTE` / `OMNIDB_HTTP_IP_RATE_PER_MINUTE` | `1048576` / `600` / `120` | `serve-http` hardening (`http_guard.HttpGuard`): request-body size cap (413, declared *and* streamed) and token-bucket rate limits — per-tenant via the resolved bearer token, per-client-IP for unauthenticated traffic (429 + `Retry-After`). `0` disables a limiter, never the body cap's existence. |
 | `OMNIDB_CORPUS_MODE` | `False` | behavior-changing: zeroes both recency/frequency weights, making retrieval pure fusion of dense + sparse — useful only for corpus workloads where memories share near-identical age/access patterns. For standard agent memory workloads, keep `False`. Measured impact: loses 40-56% nDCG@10 vs its own rerank-off path on BEIR benchmarks. |
-| `OMNIDB_EF_SEARCH` | `128` | HNSW search parameter (number of dynamic neighbors). Higher improves recall at cost of latency. Default 128 justified by measured gains (+0.193 recall@10 @ 10k/384d; +0.117 @ 100k/768d; worst-case p50 <1ms). Minimum enforced is 16. Full sweep measured in `bench/results.md`. |
+| `OMNIDB_EF_SEARCH` | `128` | HNSW search parameter (number of dynamic neighbors). Higher improves recall at cost of latency. Default 128 justified by the measured sweep: recall@10 rises monotonically with ef at every size, and the worst cell's p50 at ef=128 is 1.25 ms (100k/768d) in `bench/results.md`. Minimum enforced is 16. Full sweep measured in `bench/results.md`. |
 | `OMNIDB_AGENT_OVERFETCH` | `3.0` | global-overfetch multiplier when `agent_id` scoped recall uses the dense leg (global-ANN then filter). Raises candidate budget proportionally so dominant agents don't crowd scoped recalls below `k`. Valid >=1.0. |
 | `OMNIDB_MAX_CONTENT_CHARS` | `100_000` | per-call content size bound across DB, FTS, embedder. Prevents runaway calls bloating sidecars. Adjust if you expect long documents. |
 | `OMNIDB_CONSOLIDATION_MIN_CONFIDENCE` | `0.0` | facts returned by consolidation LLM below this floor are dropped, not stored. Facts carry `origin:"consolidation"` + model `confidence` metadata for filtering via `search`. Tune upward to reject low-confidence outputs. |
@@ -182,10 +182,10 @@ python bench/baseline.py   # writes bench/results.md
 
 Measures hnswlib (M=16, efC=200) recall@10 vs exact brute force across an ef sweep at
 384/768 dims on clustered synthetic data (1k/10k/100k), plus the SQ8 experiment.
-Findings so far: at 768-dim/10k, SQ8+rerank (0.947) beats raw HNSW at ef=128 (0.837);
+Findings so far: at 768-dim/10k, SQ8+rerank (0.947) beats raw HNSW at ef=128 (0.812);
 at 100k the clustered-synthetic distribution is strongly pessimistic for graph ANN
 (tight clusters create hub structure), where quantized scoring + f32 rerank stays
-robust (0.90) but at full-scan cost (~120ms). Treat as a floor, not a forecast —
+robust (0.881–0.896) but at shortlist-scan cost (p50 5.2 ms @384d / 9.1 ms @768d). Treat as a floor, not a forecast —
 re-run against your real corpus before drawing conclusions.
 
 ### Memory-retrieval smokes (measured, not QA accuracy)
@@ -206,7 +206,8 @@ than session-level LongMemEval, and under fastembed the largest LoCoMo slice
 (single-hop) regresses at small k (hit@5 0.0678→0.0428) — recorded in
 `bench/locomo-results.md` as a fusion-weighting observation rather than tuned
 away on the test set. Reproduce either run with `--progress-every` for stderr
-progress; every results JSON stamps the embedder actually used.
+progress; the fastembed rerun JSONs stamp the embedder actually used, while
+the hashing runs predate that stamp.
 
 ### Cross-encoder second-stage study
 
