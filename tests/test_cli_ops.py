@@ -1,4 +1,9 @@
-"""CLI operations: check, purge, export, import driven through cli.main()."""
+"""CLI operations: check, purge, export, import driven through cli.main().
+
+Also pins the `serve-http` startup preflight (home lock -> stack build ->
+credential refusal) at the CLI level: the refusals are the security contract,
+and these tests are the only ones that exercise them through cli.main().
+"""
 
 import json
 
@@ -6,6 +11,8 @@ import pytest
 from conftest import make_store
 
 from omnidb_server import cli
+from omnidb_server.server import _acquire_home_lock, _release_home_lock
+from omnidb_server.tenancy import TenantError
 
 
 def test_cli_check_reports_integrity_json(tmp_path, capsys):
@@ -122,3 +129,87 @@ def test_cli_import_refuses_non_empty_home_and_bad_file(tmp_path, capsys):
     assert rc == 2
     err = capsys.readouterr().err
     assert "omnidb-server: error:" in err and "[OMN-005]" in err
+
+
+# --- serve-http preflight -------------------------------------------------
+# `_cmd_serve_http` (cli.py) owns the home, builds the stack, then resolves
+# tenant credentials BEFORE `run_http` binds a listener. Two refusals and one
+# failure path are pinned here. No socket is bound in any of them: `run_http`
+# is spied on (where it is imported, i.e. omnidb_server.http_server) and the
+# refusal paths must never reach it.
+
+
+@pytest.fixture
+def _hermetic_http_env(monkeypatch):
+    # Offline, deterministic stack: no model download, brute-force index.
+    monkeypatch.setenv("OMNIDB_EMBEDDER", "hashing")
+    monkeypatch.setenv("OMNIDB_VECTOR_INDEX", "brute")
+
+
+def _reacquire_lock(home):
+    """(fd, None) if the home lock can be taken now, else (None, OSError)."""
+    result = _acquire_home_lock(home)
+    if isinstance(result, OSError):
+        return None, result
+    return result, None
+
+
+def test_serve_http_refused_when_home_lock_held(tmp_path, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    held_fd = _acquire_home_lock(home)
+    assert isinstance(held_fd, int), "fixture: the test itself must hold the lock"
+    try:
+        rc = cli.main(["serve-http", "--home", str(home)])
+    finally:
+        _release_home_lock(held_fd)
+
+    assert rc == 3
+    err = capsys.readouterr().err
+    assert "another process is using" in err
+    assert str(home) in err
+    # The refusal happens before build_stack: no database is created.
+    assert not (home / "omnidb.db").exists()
+
+
+def test_serve_http_build_stack_failure_releases_home_lock(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def _boom(cfg):
+        raise RuntimeError("stack boom")
+
+    monkeypatch.setattr("omnidb_server.server.build_stack", _boom)
+    with pytest.raises(RuntimeError, match="stack boom"):
+        cli.main(["serve-http", "--home", str(home)])
+
+    assert not (home / "omnidb.db").exists()
+    fd, err = _reacquire_lock(home)
+    assert err is None, f"home lock leaked after build_stack failure: {err}"
+    _release_home_lock(fd)
+
+
+def test_serve_http_without_tenant_credentials_refuses_before_listener(
+        tmp_path, monkeypatch, _hermetic_http_env):
+    home = tmp_path / "home"
+    home.mkdir()
+
+    listener_calls = []
+    monkeypatch.setattr(
+        "omnidb_server.http_server.run_http",
+        lambda *args, **kwargs: listener_calls.append((args, kwargs)),
+    )
+    # CURRENT BEHAVIOR (judgment call in the report to the parent session):
+    # TenantError from build_registry escapes cli.main uncaught. It is NOT in
+    # the handled tuple at cli.py:362-366 (StoreError, DbError, EmbeddingError,
+    # VectorIndexError, ConfigError), so today an operator missing credentials
+    # gets a traceback ending in a clear message, not exit 2. Pinned as-is.
+    with pytest.raises(TenantError, match="requires at least one tenant credential"):
+        cli.main(["serve-http", "--home", str(home)])
+
+    # Fail-closed: the listener was never started.
+    assert listener_calls == []
+    # ...and the `finally` released the home lock on the way out.
+    fd, err = _reacquire_lock(home)
+    assert err is None, f"home lock leaked after credential refusal: {err}"
+    _release_home_lock(fd)
