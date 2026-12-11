@@ -346,3 +346,12 @@ impact-per-effort. Check items off as they land; note the commit.
   audited; remaining: db.py (import round 11), vector_index
   (serve-http). After those, the campaign closes — next areas are
   concurrency/stress and docs-claims freshness.
+- 2026-12-12 — db.py boundary verified; campaign pivot (loop ticks
+  43-44): db.connect() surfaces every failure as DbError (Path check,
+  mkdir/connect wraps, sqlite3.Error translation, conn closed on all
+  paths) (`56ac354`+`1919729`, import round 11). CI 48891428830 fully
+  green (sixth consecutive complete pass); batch pushed through
+  `1919729`. Import-side boundary campaign complete; round 12 opens
+  the concurrency campaign (store serialization stress). In flight:
+  vector_index audit (serve-http — last boundary sweep), round 12
+  (import).
