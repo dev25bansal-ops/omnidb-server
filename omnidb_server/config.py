@@ -14,12 +14,15 @@ _VECTOR_INDEX_SELECTORS = ("auto", "hnsw", "brute")
 
 
 def validate_selector(name: str, value: object, accepted: tuple[str, ...]) -> str:
-    from .store import E_TYPE, StoreError
-
+    # Config taxonomy, like every other config.py refusal (_coerce,
+    # _validate_config, _validate_llm_base_url): a bad selector is a broken
+    # configuration value, not a store request fault. This used to raise
+    # StoreError(OMN-002); the CLI masks the difference (both classes are in
+    # cli.main's handled tuple) but programmatic callers could not tell a
+    # config typo from a request error.
     if not isinstance(value, str) or value not in accepted:
-        raise StoreError(
-            f"config value {name} must be one of {', '.join(accepted)} (got {value!r})",
-            E_TYPE,
+        raise ConfigError(
+            f"config value {name} must be one of {', '.join(accepted)} (got {value!r})"
         )
     return value
 
