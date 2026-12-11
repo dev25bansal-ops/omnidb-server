@@ -17,6 +17,59 @@ class VectorIndexError(RuntimeError):
     pass
 
 
+def _require_dim(dim) -> int:
+    """Boundary validation for index dimension: a positive int, nothing
+    else. bool is rejected explicitly (it is an int subclass that no caller
+    means). Every public constructor routes through here so a bad dim fails
+    as VectorIndexError at the boundary instead of leaking numpy/hnswlib
+    TypeError/ValueError from deep inside a buffer allocation."""
+    if isinstance(dim, bool) or not isinstance(dim, int) or dim < 1:
+        raise VectorIndexError(
+            f"index dim must be a positive integer (got {dim!r})")
+    return dim
+
+
+def _require_ids(ids) -> np.ndarray:
+    """Coerce an id sequence to int64, refusing anything that is not an
+    exact integer. int() coercion would silently truncate 1.5 to 1 and
+    accept "3"; ids are row identities, so lossy coercion is a correctness
+    hole, not a convenience. numpy integer scalars are accepted."""
+    try:
+        id_list = list(ids)
+    except TypeError as exc:
+        raise VectorIndexError(
+            f"ids must be a sequence of integers (got {type(ids).__name__})") from exc
+    for value in id_list:
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+            raise VectorIndexError(
+                f"ids must be integers (got {value!r} of type "
+                f"{type(value).__name__})")
+    return np.asarray(id_list, dtype=np.int64)
+
+
+def _require_matrix(vecs, dim: int, *, single: bool = False) -> np.ndarray:
+    """Coerce vectors to a contiguous float32 matrix of shape (n, dim).
+
+    Refuses ragged input, non-numeric elements, wrong dimensionality, and
+    (for query/update vectors) anything that is not exactly one dim-vector.
+    numpy's own errors here are ValueError/TypeError with messages about
+    broadcasting — meaningless at this boundary."""
+    try:
+        arr = np.ascontiguousarray(vecs, dtype=np.float32)
+    except (ValueError, TypeError) as exc:
+        raise VectorIndexError(
+            f"vecs must be a numeric array (dim {dim}): {exc}") from exc
+    if single:
+        if arr.shape != (dim,):
+            raise VectorIndexError(
+                f"vec dim must be {dim} (got shape {arr.shape})")
+        return arr
+    if arr.ndim != 2 or arr.shape[1] != dim:
+        raise VectorIndexError(
+            f"vecs dim must be {dim} per row (got shape {arr.shape})")
+    return arr
+
+
 class BruteForceIndex:
     """Exact cosine index over L2-normalized vectors. Always available.
 
@@ -28,9 +81,9 @@ class BruteForceIndex:
 
     def __init__(self, path: Path, dim: int):
         self.path = path
-        self.dim = dim
+        self.dim = _require_dim(dim)
         self._ids_buf = np.empty((0,), dtype=np.int64)
-        self._matrix_buf = np.zeros((0, dim), dtype=np.float32)
+        self._matrix_buf = np.zeros((0, self.dim), dtype=np.float32)
         self._n = 0
 
     @classmethod
@@ -79,8 +132,14 @@ class BruteForceIndex:
         return 0.0  # brute removals are physical; nothing accumulates
 
     def add(self, ids, vecs) -> None:
-        vecs = np.ascontiguousarray(vecs, dtype=np.float32)
-        ids = np.asarray(ids, dtype=np.int64)
+        ids_arr = _require_ids(ids)
+        vecs_arr = _require_matrix(vecs, self.dim)
+        if len(ids_arr) != len(vecs_arr):
+            raise VectorIndexError(
+                f"ids/vecs length mismatch ({len(ids_arr)} ids, "
+                f"{len(vecs_arr)} vecs)")
+        vecs = vecs_arr
+        ids = ids_arr
         total = self._n + len(ids)
         if len(self._ids_buf) < total:
             cap = max(total, 2 * len(self._ids_buf), 64)
@@ -95,15 +154,16 @@ class BruteForceIndex:
         self._n = total
 
     def update(self, mid: int, vec) -> None:
-        vec = np.ascontiguousarray(vec, dtype=np.float32).reshape(1, -1)
-        pos = np.nonzero(self._ids_buf[: self._n] == int(mid))[0]
+        mid = _require_ids([mid])[0]
+        vec_row = _require_matrix(vec, self.dim, single=True)
+        pos = np.nonzero(self._ids_buf[: self._n] == mid)[0]
         if len(pos):
-            self._matrix_buf[pos[0]] = vec[0]
+            self._matrix_buf[pos[0]] = vec_row
         else:
-            self.add([int(mid)], [vec[0]])
+            self.add([int(mid)], vec_row.reshape(1, -1))
 
     def remove(self, ids) -> None:
-        drop = {int(i) for i in ids}
+        drop = {int(i) for i in _require_ids(ids)}
         if self._n == 0 or not drop:
             return
         keep = np.fromiter(
@@ -120,6 +180,7 @@ class BruteForceIndex:
     def query(self, vec, k: int) -> list[tuple[int, float]]:
         if self._n == 0:
             return []
+        vec = _require_matrix(vec, self.dim, single=True)
         sims = self._matrix_buf[: self._n] @ vec
         n = min(k, len(sims))
         if len(sims) > n:
@@ -157,7 +218,7 @@ class HnswlibIndex:
         except ImportError as exc:
             raise VectorIndexError("hnswlib is not installed") from exc
         self.path = path
-        self.dim = dim
+        self.dim = _require_dim(dim)
         # hnswlib's element_count includes mark-deleted points, so track them
         # ourselves to know the true active count (a query against a fully
         # deleted index would otherwise fail to fill k results).
@@ -218,23 +279,29 @@ class HnswlibIndex:
 
     def update(self, mid: int, vec) -> None:
         # this hnswlib build treats a re-add of an existing label as an update
-        mid = int(mid)
+        mid = int(_require_ids([mid])[0])
+        vec_row = _require_matrix(vec, self.dim, single=True)
         # A label already present replaces its vector and does NOT grow the
         # index; only a genuinely new label needs capacity. Reserving
         # unconditionally would double the graph on every content revision,
         # which is the common case for an update-heavy workload.
         if mid not in self.index:
             self._ensure_capacity(1)
-        vec = np.ascontiguousarray([vec], dtype=np.float32)
-        self.index.add_items(vec, [mid], num_threads=1)
+        vec_arr = np.ascontiguousarray([vec_row], dtype=np.float32)
+        self.index.add_items(vec_arr, [mid], num_threads=1)
 
     def add(self, ids, vecs) -> None:
-        vecs = np.ascontiguousarray(vecs, dtype=np.float32)
-        self._ensure_capacity(len(ids))
-        self.index.add_items(vecs, [int(i) for i in ids], num_threads=1)
+        ids_arr = _require_ids(ids)
+        vecs_arr = _require_matrix(vecs, self.dim)
+        if len(ids_arr) != len(vecs_arr):
+            raise VectorIndexError(
+                f"ids/vecs length mismatch ({len(ids_arr)} ids, "
+                f"{len(vecs_arr)} vecs)")
+        self._ensure_capacity(len(ids_arr))
+        self.index.add_items(vecs_arr, [int(i) for i in ids_arr], num_threads=1)
 
     def remove(self, ids) -> None:
-        for mid in ids:
+        for mid in _require_ids(ids):
             try:
                 self.index.mark_deleted(int(mid))
                 self._deleted.add(int(mid))
@@ -245,6 +312,7 @@ class HnswlibIndex:
         active = self.active_count()
         if active == 0:
             return []
+        vec = _require_matrix(vec, self.dim, single=True)
         k_eff = min(k, active)
         labels, dists = self.index.knn_query(
             np.asarray([vec], dtype=np.float32), k=k_eff
@@ -369,7 +437,11 @@ def open_vector_index(home: Path, kind: str, dim: int, count_hint: int,
     rename_shared_sidecar(home)
 
     router_kind = "brute" if kind == "brute" else (
-        "hnsw" if kind == "hnsw" else "auto")
+        "hnsw" if kind == "hnsw" else "auto" if kind == "auto" else None)
+    if router_kind is None:
+        raise VectorIndexError(
+            f"index kind must be one of auto, hnsw, brute (got {kind!r})")
+    _require_dim(dim)
     legacy_hnsw = home / "index.hnsw"
     legacy_brute = home / "vectors.npz"
     per_tenant_hnsw = home / index_name(DEFAULT_TENANT, "hnsw")
@@ -415,7 +487,7 @@ class MultiTenantIndexRouter:
 
     def __init__(self, home: Path, dim: int, kind: str | None = "brute", ef_search: int = 64):
         self._home = home.resolve()
-        self._dim = dim
+        self._dim = _require_dim(dim)
         self._kind_preference = kind if kind else "brute"
         self._ef_search = max(ef_search, 16)
         self._backends: dict[str, "HnswlibIndex | BruteForceIndex"] = {}
