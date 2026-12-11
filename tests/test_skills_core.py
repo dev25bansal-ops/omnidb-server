@@ -396,11 +396,10 @@ def test_import_hostile_skill_names_are_inert_data(tmp_path, name):
         st.close()
 
 
-def test_import_mid_bundle_store_failure_leaves_partial_state(tmp_path):
-    """DEFECT PIN (current behavior): import is not atomic. A store-level
-    refusal on line 3 (oversized content passes _parse_memory_lines but
-    fails remember's cap) leaves lines 1-2 remembered. The error is
-    structured; the partial state is the defect this pin records."""
+def test_import_mid_bundle_store_failure_writes_nothing(tmp_path):
+    """Pre-validation: a store-level refusal on any line (oversized content
+    passes bundle parsing but fails remember's cap) rejects the whole
+    bundle BEFORE the first write — zero partial state."""
     st = conftest.make_store(tmp_path)
     try:
         oversized = json.dumps(
@@ -411,7 +410,29 @@ def test_import_mid_bundle_store_failure_leaves_partial_state(tmp_path):
         with pytest.raises(StoreError) as exc:
             import_skill(st, bundle)
         assert exc.value.code == E_CONSTRAINT
-        assert _memory_count(st) == 2
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
+def test_import_bad_bundle_keeps_existing_skill_on_overwrite(tmp_path):
+    """Pre-validation runs before the overwrite forget: a bad bundle must
+    leave the existing skill rows untouched, not half-replaced."""
+    st = conftest.make_store(tmp_path)
+    try:
+        st.remember("original release note", kind="semantic",
+                    metadata={"skill": "release"})
+        oversized = json.dumps(
+            {"content": "x" * 200_000, "kind": "semantic", "metadata": {}}) + "\n"
+        bundle = _write_crafted_bundle(
+            tmp_path, "bad-overwrite.zip", json.dumps({"name": "release"}),
+            _VALID_LINE + oversized)
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle, overwrite=True)
+        assert exc.value.code == E_CONSTRAINT
+        rows = st.conn.execute(
+            "SELECT content FROM memories WHERE deleted_ms IS NULL").fetchall()
+        assert [r[0] for r in rows] == ["original release note"]
     finally:
         st.close()
 
