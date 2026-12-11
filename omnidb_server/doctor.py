@@ -41,10 +41,30 @@ def _fts5_check() -> dict:
     return {"ok": True, "detail": "available"}
 
 
-def _index_check(target: Path) -> dict:
+def _db_presence(target: Path) -> tuple[str, str]:
+    """Classify <target>/omnidb.db as absent, present-regular-file, or
+    present-but-not-a-file. Returns (state, detail-for-the-not-a-file case).
+
+    `is_file()` is False for a directory, so peeks keyed on it reported a
+    directory-in-place-of-the-database as "no database yet" with ok=True —
+    a corrupt home reading as a fresh one. Absence is informational;
+    presence of the wrong kind is a failure the operator must see.
+    """
     db_path = target / "omnidb.db"
+    if not db_path.exists():
+        return "absent", ""
     if not db_path.is_file():
+        return "not_a_file", f"{db_path} exists but is not a regular file"
+    return "present", ""
+
+
+def _index_check(target: Path) -> dict:
+    state, detail = _db_presence(target)
+    if state == "absent":
         return {"ok": True, "detail": "no database yet (run `omnidb-server init`)"}
+    if state == "not_a_file":
+        return {"ok": False, "detail": detail}
+    db_path = target / "omnidb.db"
     try:
         # mode=ro never creates or migrates the file; a pure peek at meta
         ro = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
@@ -65,8 +85,11 @@ def _recovery_check(target: Path) -> dict:
     that cannot be read or is the wrong shape IS a failure, because silently
     reporting a wrong count is worse than reporting none."""
     db_path = target / "omnidb.db"
-    if not db_path.is_file():
+    state, detail = _db_presence(target)
+    if state == "absent":
         return {"ok": True, "detail": "no database yet"}
+    if state == "not_a_file":
+        return {"ok": False, "detail": detail}
     try:
         ro = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
         try:
@@ -81,12 +104,16 @@ def _recovery_check(target: Path) -> dict:
     pending_reembed = rows.get("pending_reembed", "[]")
     try:
         import json as _json
+
+        # Decode INSIDE the guard: json.JSONDecodeError subclasses ValueError,
+        # but the decode used to sit outside the try, so an unparseable
+        # marker escaped as a traceback instead of failing this check closed.
+        decoded = _json.loads(pending_reembed)
         # Check the SHAPE of the parsed value, not the length of it. The
         # original code did `len(_json.loads(...))`, so `len()` always returned
         # a non-negative int and the guard below it was unreachable: a JSON
         # *object* marker was counted as one content revision and reported
         # ok:True. The shape must be tested on the decoded value, before len().
-        decoded = _json.loads(pending_reembed)
         if not isinstance(decoded, list):
             return {
                 "ok": False,
@@ -120,6 +147,8 @@ def _recovery_check(target: Path) -> dict:
 def _home_check(target: Path) -> dict:
     if not target.exists():
         return {"ok": True, "detail": "missing (create with `omnidb-server init`)"}
+    if not target.is_dir():
+        return {"ok": False, "detail": f"not a directory: {target}"}
     if not os.access(target, os.W_OK):
         return {"ok": False, "detail": f"not writable: {target}"}
     return {"ok": True, "detail": f"exists and writable: {target}"}
@@ -141,6 +170,9 @@ def _lock_check(target: Path) -> dict:
     file persists after a clean or dirty exit by design — only holding the
     OS lock means a server is running."""
     if not (target / "omnidb.db").is_file():
+        # A directory in place of the database is reported by the index and
+        # recovery checks; the lock question is moot until then. Absence is
+        # the informational case this branch exists for.
         return {"ok": True, "detail": "absent (no database yet)"}
     lock = target / ".lock"
     try:
