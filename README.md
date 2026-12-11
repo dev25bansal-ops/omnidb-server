@@ -1,5 +1,7 @@
 # OmniDB — MCP-native agent memory & retrieval server
 
+<!-- mcp-name: io.github.dev25bansal-ops/omnidb-server -->
+
 A local-first, single-binary-feel **agent memory and retrieval server over SQLite**, exposed to AI
 agents through the Model Context Protocol. This is the revised v1 that came out of the August 2026
 research + adversarial review (see `../OmniDB Vault/`): an MCP memory/retrieval server, not a database.

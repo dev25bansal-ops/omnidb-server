@@ -11,8 +11,13 @@ impact-per-effort. Check items off as they land; note the commit.
       (`github.com/yourname/omnidb-server` → real repo)
 - [x] README: comparison table vs Mem0/Zep/memory-graph/Mnemosyne
       (one screen, honest, with sources) — the landscape doc distilled
-- [ ] README: MCP Registry / awesome-mcp listings (submit PRs)
-- [ ] Add `server.json` for the MCP Registry if the schema is public
+- [ ] README: MCP Registry / awesome-mcp listings (submit PRs) — blocked on
+      interactive GitHub/OAuth auth; do alongside the `mcp-publisher` publish
+- [x] Add `server.json` for the MCP Registry if the schema is public — schema
+      is public (2025-12-11); file validated against the live schema. Publish
+      step still needs the user's GitHub login AND a PyPI re-release carrying
+      the `mcp-name:` README token (ownership verification reads the live
+      PyPI description, which as of this tick lacks the token)
 
 ## P1 — Tier-2 feature parity gaps
 
@@ -68,4 +73,12 @@ impact-per-effort. Check items off as they land; note the commit.
   (caller-supplied wins; `extract_entities=False` / `OMNIDB_EXTRACT_ENTITIES`
   disables). `filter_metadata` gained membership semantics for list-valued
   keys so `{"entities": "<name>"}` actually matches. 9 new tests; full suite
+  874 passed.
+- 2026-12-11 — P0 MCP Registry metadata (loop tick 5): `server.json` added
+  (name `io.github.dev25bansal-ops/omnidb-server`, pypi package `0.1.3`,
+  runtimeHint `uvx`, stdio transport, `OMNIDB_HOME` env var), validated
+  against the live 2025-12-11 schema (description 97/100 chars); README gained
+  the `<!-- mcp-name: … -->` ownership token for the next PyPI release.
+  Verified the PyPI package `omnidb-server` 0.1.3 genuinely exists upstream.
+  Publishing itself needs the user's interactive GitHub login. Full suite
   874 passed.
