@@ -21,7 +21,11 @@ pytestmark = [
 ]
 
 _N_WRITES = 1200
-_WRITE_FLOOR = 250.0
+# Gross-regression floor, not a benchmark: local throughput is ~2500+/s, but
+# CI run 48877323704 measured 226-243/s on the windows runners, so a floor
+# within one order of magnitude of slow-runner speed flakes on noise. 100/s
+# still trips on a genuine write-path collapse (sync per row, fsync storms).
+_WRITE_FLOOR = 100.0
 _N_QUERIES = 40
 _P50_LIMIT_MS = 25.0
 _P95_LIMIT_MS = 80.0
