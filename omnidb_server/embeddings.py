@@ -33,6 +33,24 @@ class Embedder:
         raise NotImplementedError
 
 
+def _validate_texts(texts) -> list[str]:
+    """The encode() input contract: a list of strings, nothing else.
+
+    A bare str would otherwise encode one vector per character, a
+    non-sequence crashes on len(), and a non-str element leaks raw
+    AttributeError/TypeError from the tokenizer mid-batch — aborting a
+    whole remember_many. Fail with EmbeddingError naming the offender.
+    """
+    if isinstance(texts, (str, bytes)) or not isinstance(texts, (list, tuple)):
+        raise EmbeddingError(
+            f"encode expects a list of strings, got {type(texts).__name__}")
+    for text in texts:
+        if not isinstance(text, str):
+            raise EmbeddingError(
+                f"encode texts must be strings, got {type(text).__name__}")
+    return texts
+
+
 @lru_cache(maxsize=1 << 20)
 def _bucket(feature: str, dim: int) -> int:
     # md5 per unique feature is the hot loop on bulk import; corpora repeat
@@ -49,10 +67,13 @@ class HashingEmbedder(Embedder):
     """
 
     def __init__(self, dim: int = 512):
+        if isinstance(dim, bool) or not isinstance(dim, int) or dim < 1:
+            raise EmbeddingError(f"dim must be a positive integer (got {dim!r})")
         self.name = "hashing-v1"
         self.dim = dim
 
     def encode(self, texts: list[str]) -> np.ndarray:
+        texts = _validate_texts(texts)
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
         for row, text in enumerate(texts):
             lowered = text.lower()
@@ -85,6 +106,7 @@ class FastEmbedEmbedder(Embedder):
         self.dim = int(np.asarray(next(iter(self._model.embed(["dim probe"])))).shape[0])
 
     def encode(self, texts: list[str]) -> np.ndarray:
+        texts = _validate_texts(texts)
         return np.asarray(list(self._model.embed(texts)), dtype=np.float32)
 
 
