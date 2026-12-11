@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from .fusion import fts_match_query, rrf
-from .scoring import final_score
+from .scoring import final_score, is_present_tense_query, temporal_term
 from .store import _SELECTIVE, E_TYPE, StoreError, _commit_or_rollback, _iso, _record_query
 
 # BUG-12: k and k_fetch are clamped so a hostile/buggy client can neither
@@ -237,6 +237,12 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     # nDCG loss on corpus workloads); fusion order is the final order.
     rec_w = 0.0 if store.cfg.corpus_mode else store.cfg.recency_weight
     freq_w = 0.0 if store.cfg.corpus_mode else store.cfg.freq_weight
+    # Present-tense temporal boost (scoring.temporal_term): only queries that
+    # explicitly ask about the present earn the extra freshness term, and
+    # corpus_mode zeroes it like the rest of the rerank. Non-present queries
+    # get temporal == 0.0 exactly, so their scores are unchanged.
+    present_tense = is_present_tense_query(query)
+    temp_w = 0.0 if store.cfg.corpus_mode else store.cfg.temporal_weight
     results = []
     for row in fused_rows:
         score, recency, freq = final_score(
@@ -247,6 +253,8 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
             recency_weight=rec_w,
             freq_weight=freq_w,
         )
+        temporal = temporal_term(now_ms - row["created_ms"], half_life_ms,
+                                   temp_w, present_tense=present_tense)
         results.append({
             "id": row["id"],
             "kind": row["kind"],
@@ -257,7 +265,8 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
             "rrf": round(fused[row["id"]], 6),
             "recency": round(recency, 6),
             "frequency": round(freq, 6),
-            "score": round(score, 6),
+            "temporal": round(temporal, 6),
+            "score": round(score + temporal, 6),
         })
 
     # live procedural skills fire on regex triggers regardless of vector/FTS
@@ -324,6 +333,8 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
                 recency_weight=rec_w,
                 freq_weight=freq_w,
             )
+            temporal = temporal_term(now_ms - row["created_ms"], half_life_ms,
+                                       temp_w, present_tense=present_tense)
             results.append({
                 "id": row["id"],
                 "kind": row["kind"],
@@ -334,7 +345,8 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
                 "rrf": round(0.0, 6),
                 "recency": round(recency, 6),
                 "frequency": round(freq, 6),
-                "score": round(score, 6),
+                "temporal": round(temporal, 6),
+                "score": round(score + temporal, 6),
             })
             seen.add(row["id"])
     for item in results:

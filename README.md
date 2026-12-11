@@ -149,6 +149,7 @@ single-tenant stdio runs as the implicit `default` tenant. See
 | `OMNIDB_INDEX` or legacy alias | `auto` | index backend: `auto` \| `hnsw` \| `brute`. Canonical name now `OMNIDB_VECTOR_INDEX`; legacy `OMNIDB_INDEX` supported but deprecated. |
 | `OMNIDB_HALF_LIFE_HOURS` | `168` | recency half-life for scoring rerank (default 7 days). Longer = fresher memories decay slower. |
 | `OMNIDB_RECENCY_WEIGHT` / `OMNIDB_FREQ_WEIGHT` | `0.15` / `0.05` | recency/frequency weighting factors added to RRF base score. Zero disables each weight independently. |
+| `OMNIDB_TEMPORAL_WEIGHT` | `0.10` | present-tense temporal boost: when a recall query explicitly asks about the present ("current", "latest", "now",… — `scoring.is_present_tense_query`), rows earn this weight × freshness `exp(-age/half_life)` on top of the recency term (exposed per-row as `temporal`). Non-present queries score identically for any value; `0` disables; `corpus_mode` zeroes it like the rest of the rerank. |
 | `OMNIDB_K_FETCH` | `50` | candidates fetched from each retrieval leg (dense + sparse) before fusion pool ceiling. |
 | `OMNIDB_RRF_K` | `60` | reciprocal rank fusion k smoothing constant (Cormack et al. 2009). Larger = softer rank penalty. Measured optimal dense_weight varies by dataset (0.7 on nfcorpus; ≤0.3 on scifact/scidocs) — corpus-dependent. |
 | `OMNIDB_DENSE_WEIGHT` / `OMNIDB_SPARSE_WEIGHT` | `0.7` / `0.3` | dense/sparse leg weights passed to RRF; sum not required to be 1 but equal weights are classical. Tuned by corpus; default favors semantic over lexical. |

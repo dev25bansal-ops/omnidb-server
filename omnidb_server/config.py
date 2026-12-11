@@ -142,6 +142,15 @@ class Config:
     half_life_hours: float = 168.0
     recency_weight: float = 0.15
     freq_weight: float = 0.05
+    # Present-tense temporal boost (scoring.temporal_term): when a recall
+    # query explicitly asks about the present ("current", "latest", "now",
+    # ... -- scoring.is_present_tense_query), each row earns this weight
+    # times its freshness exp(-age/half_life) on top of the always-on
+    # recency term. Ships at 0.10 -- below recency_weight, so the boost
+    # sharpens the existing recency preference for present-tense queries
+    # without ever amounting to a recency-first ranking. 0 disables it;
+    # non-present queries score identically with any value.
+    temporal_weight: float = 0.10
     # corpus_mode: ranking profile for corpus retrieval (BEIR-style search).
     # Measured (bench/research-results.md): the memory rerank costs 40-56%
     # nDCG@10 on corpus workloads where all docs share near-identical
@@ -374,6 +383,10 @@ def _validate_config(cfg: "Config") -> None:
         ("dead_compact_ratio", 0 < cfg.dead_compact_ratio <= 1,
          "must be in (0, 1]"),
         ("half_life_hours", cfg.half_life_hours > 0, "must be > 0"),
+        ("recency_weight", cfg.recency_weight >= 0, "must be >= 0"),
+        ("freq_weight", cfg.freq_weight >= 0, "must be >= 0"),
+        ("temporal_weight", cfg.temporal_weight >= 0,
+         "must be >= 0 (0 disables the present-tense boost)"),
         ("agent_overfetch", cfg.agent_overfetch >= 1.0, "must be >= 1.0"),
         ("ef_search", cfg.ef_search >= 16, "must be >= 16"),
         ("max_content_chars", cfg.max_content_chars >= 1, "must be >= 1"),

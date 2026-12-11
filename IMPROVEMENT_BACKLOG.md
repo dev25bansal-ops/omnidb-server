@@ -35,7 +35,7 @@ impact-per-effort. Check items off as they land; note the commit.
 
 - [x] Mem0-style ADD-only extraction mode in consolidation (append facts,
       never delete) — already the design intent; document + test the contract
-- [ ] Temporal reasoning in recall scoring: boost rows whose metadata
+- [x] Temporal reasoning in recall scoring: boost rows whose metadata
       timestamps are "current" for present-tense queries (needs a signal)
 - [ ] Dashboard-free ops: `doctor` already exists; add `omnidb-server
       briefing` + richer `stats` (P1 covers briefing)
@@ -108,3 +108,9 @@ impact-per-effort. Check items off as they land; note the commit.
   knobs `http_max_body_bytes` (1 MiB), `http_rate_per_minute` (600),
   `http_ip_rate_per_minute` (120), 0 disables a limiter. 12 new tests;
   live smoke (authed 200 / anon 401) verified; full suite 897 passed.
+- 2026-12-11 — P2 temporal reasoning in scoring (loop tick 10): the signal
+  the backlog asked for turned out to be textual — `is_present_tense_query`
+  (explicit now-words only, never bare tense) gates an additive freshness
+  term (`temporal_weight`, default 0.10) in `run_recall`, exposed per-row as
+  `temporal`. Exactly 0.0 for non-present queries and under corpus_mode.
+  22 new tests; full suite 919 passed.
