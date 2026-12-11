@@ -292,3 +292,63 @@ def test_get_rejects_non_integer_id(store):
             store.get(bad)
         assert raised.value.code == "OMN-002", bad
     assert store.get(mid)["id"] == mid
+
+
+# --- read paths: caller-supplied ids must not coerce --------------------------
+
+def test_related_rejects_non_integer_id(store):
+    """related() must reject a non-integer memory_id.
+
+    It binds the raw value, so affinity lets "1"/True walk memory 1's
+    graph and return its neighbours, while 1.9/None silently return []
+    — a wrong answer indistinguishable from 'no neighbours'. Valid ids
+    still walk normally.
+    """
+    a = store.remember("related alpha")["id"]
+    b = store.remember("related beta")["id"]
+    store.link(a, b, label="related")
+    for bad in ["1", 1.9, True, None]:
+        with pytest.raises(StoreError) as raised:
+            store.related(bad)
+        assert raised.value.code == "OMN-002", bad
+        assert "integer" in str(raised.value)
+    assert [r["id"] for r in store.related(a)] == [b]
+
+
+@pytest.mark.parametrize("bad", ["1", 1.9, True], ids=["str", "float", "bool"])
+def test_query_graph_from_rejects_non_integer_id(store, bad):
+    """query(graph_from=...) must reject a non-integer seed id.
+
+    The graph-only path coerced via int() in _graph_only_query /
+    graph_ranking, so "1", 1.9 and True all traversed from memory 1 and
+    returned its neighbours instead of failing.
+    """
+    a = store.remember("graph alpha")["id"]
+    b = store.remember("graph beta")["id"]
+    store.link(a, b, label="related")
+    with pytest.raises(StoreError) as raised:
+        store.query(graph_from=bad)
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    assert [r["id"] for r in store.query(graph_from=a)] == [b]
+
+
+@pytest.mark.parametrize("spec", [
+    {"graph_from": "1"},
+    {"graph_from": 1.9},
+    {"graph_from": True},
+    {"graph": {"from": "1"}},
+    {"graph_from": "1", "text": "graph alpha"},
+], ids=["spec-graph_from-str", "spec-graph_from-float", "spec-graph_from-bool",
+        "spec-graph.from-str", "spec-graph_from-str-with-text"])
+def test_query_spec_graph_seed_rejects_non_integer_id(store, spec):
+    """The spec-dict seed forms (graph_from key, graph.from) validate the
+    same way — including when text is present, where graph_from is only
+    provenance annotation and a bad seed would otherwise slip through."""
+    a = store.remember("graph alpha")["id"]
+    b = store.remember("graph beta")["id"]
+    store.link(a, b, label="related")
+    with pytest.raises(StoreError) as raised:
+        store.query(spec)
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
