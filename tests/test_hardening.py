@@ -756,3 +756,87 @@ def test_embedder_from_name_rejects_non_string_names(name):
         embedder_from_name(name)
     assert raised.value.code == E_VECTOR_DIM_MISMATCH
     assert embedder_from_name("hashing-v1").name == "hashing-v1"
+
+
+# --- db.py boundary: failures must surface as DbError, never raw sqlite3 -------
+
+
+@pytest.mark.parametrize("bad", [42, None, "somedir", b"somedir"],
+                         ids=["int", "none", "str", "bytes"])
+def test_connect_rejects_non_path_home(tmp_path, bad):
+    """connect(home=...) takes a Path (callers coerce at their boundary).
+
+    A non-Path home crashed on home.mkdir with a raw AttributeError
+    instead of DbError.
+    """
+    from omnidb_server.db import DbError, connect
+
+    with pytest.raises(DbError):
+        connect(bad)
+    conn = connect(tmp_path)  # control: Path works
+    conn.close()
+
+
+def test_connect_garbage_db_file_raises_dberror(tmp_path):
+    """A non-database file at omnidb.db failed the first PRAGMA read with
+    a raw sqlite3.DatabaseError leaking past connect()'s wrappers."""
+    from omnidb_server.db import DbError, connect
+
+    (tmp_path / "omnidb.db").write_bytes(b"not a sqlite database" * 10)
+    with pytest.raises(DbError):
+        connect(tmp_path)
+
+
+def test_connect_db_path_is_directory_raises_dberror(tmp_path):
+    """omnidb.db as a directory failed sqlite3.connect with a raw
+    OperationalError before any DbError wrapper could engage."""
+    from omnidb_server.db import DbError, connect
+
+    (tmp_path / "omnidb.db").mkdir()
+    with pytest.raises(DbError):
+        connect(tmp_path)
+
+
+def test_connect_future_schema_version_refused(tmp_path):
+    """user_version above the supported max refuses with DbError before
+    any PRAGMA/migration mutates the home (AUDIT-I17) — pinned at the
+    db.py level; the CLI surface is covered in test_cli_ops."""
+    import sqlite3
+
+    from omnidb_server.db import DbError, connect
+
+    conn = sqlite3.connect(tmp_path / "omnidb.db")
+    conn.execute("PRAGMA user_version = 999")
+    conn.commit()
+    conn.close()
+    with pytest.raises(DbError, match="unsupported database schema"):
+        connect(tmp_path)
+
+
+def test_connect_negative_schema_version_refused(tmp_path):
+    """A negative user_version hits the migration-gap DbError rather than
+    silently re-running migrations over an existing schema."""
+    import sqlite3
+
+    from omnidb_server.db import DbError, connect
+
+    conn = sqlite3.connect(tmp_path / "omnidb.db")
+    conn.execute("PRAGMA user_version = -1")
+    conn.commit()
+    conn.close()
+    with pytest.raises(DbError, match="migration gap"):
+        connect(tmp_path)
+
+
+def test_connect_empty_db_file_initializes(tmp_path):
+    """Control: a zero-byte omnidb.db is a fresh home (SQLite treats it
+    as empty) and migrates cleanly to the current schema."""
+    from omnidb_server.db import SCHEMA_VERSION, connect
+
+    (tmp_path / "omnidb.db").write_bytes(b"")
+    conn = connect(tmp_path)
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        assert version == SCHEMA_VERSION
+    finally:
+        conn.close()
