@@ -1085,6 +1085,8 @@ class MemoryStore:
         text = spec.get("text") or text
         semantic = spec.get("semantic") or semantic
         graph_from = spec.get("graph_from") if spec.get("graph_from") is not None else graph_from
+        if graph_from is not None:
+            graph_from = _require_int_id(graph_from, "graph_from")
         if spec.get("kind") is not None:
             kind = spec["kind"]
         if spec.get("agent_id") is not None:
@@ -1097,7 +1099,7 @@ class MemoryStore:
             # graph_from is the seed override when the caller knows the id
             # explicitly; {"graph": {"hops": N}} alone means "seed from text".
             if graph_from is None and graph_spec.get("from") is not None:
-                graph_from = int(graph_spec["from"])
+                graph_from = _require_int_id(graph_spec["from"], "graph_from")
         if spec.get("min_score") is not None:
             min_score = float(spec["min_score"])
         if spec.get("filter_metadata") is not None:
@@ -1334,6 +1336,7 @@ class MemoryStore:
                 label: str | None = None,
                 tenant: str = "default",
                 as_of: int | None = None) -> list[dict]:
+        memory_id = _require_int_id(memory_id, "memory id")
         # client-supplied hops are clamped: undirected recursion without visit
         # tracking is exponential even with modest depth
         hops = max(1, min(int(max_hops), 8))
