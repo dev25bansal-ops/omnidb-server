@@ -252,7 +252,10 @@ class TestTenantIdValidation:
             # The backend is built lazily and writes nothing until persist, so
             # the property asserted here is that it resolved to the flat,
             # validated per-tenant path — not that a file appeared.
-            assert backend.path == home / "tenant-acme-corp_1.npz", (
+            # The router resolves its home (vector_index.py), so on macOS the
+            # /var/folders tmpdir comes back under /private/var; resolve the
+            # expectation the same way instead of comparing raw strings.
+            assert backend.path == home.resolve() / "tenant-acme-corp_1.npz", (
                 "a legal tenant id must resolve to the flat per-tenant "
                 "sidecar name produced by tenancy.index_name"
             )
