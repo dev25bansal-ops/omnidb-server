@@ -47,8 +47,10 @@ impact-per-effort. Check items off as they land; note the commit.
 - [x] Publish LoCoMo numbers via the bench harness — turn-level evidence
       retrieval smoke (NOT QA accuracy) in bench/locomo-results.md;
       hashing-embedder floor recorded, fastembed follow-up remains below
-- [ ] LongMemEval retrieval numbers (evidence-session hit rates; QA accuracy
-      needs a reader LLM and is out of scope for the harness)
+- [x] LongMemEval retrieval numbers (evidence-session hit rates; QA accuracy
+      needs a reader LLM and is out of scope for the harness) — done tick 15:
+      session-level hit@10 0.7404 / recall@10 0.5794 / MRR 0.3911 over 470
+      instances (hashing floor); preference slice honestly weakest (0.2333)
 - [x] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
       (bench/baseline.py extension) — bench/ann_refresh.py @100k×{384,768}:
       usearch trails hnswlib on recall and latency at matched settings;
@@ -148,3 +150,12 @@ impact-per-effort. Check items off as they land; note the commit.
   0.320/0.242 vs hnswlib 0.378/0.285, ~2x slower p50 and build. sqlite-vec:
   exact (1.000) at 25.8/72.0ms p50 -- 50-80x hnswlib. Verdict recorded in
   bench/ann-refresh-results.md: stay on hnswlib. Full suite 930 passed.
+- 2026-12-11 — P3 LongMemEval-S retrieval smoke (loop tick 15): added
+  bench/longmemeval_retrieval.py (one store per instance, one memory per
+  session, streaming loader for the 277MB file; abstention skipped per
+  upstream protocol). Full hashing-embedder run: 22,407 sessions, 470
+  evaluated, hit@10 0.7404 / recall@10 0.5794 / MRR 0.3911; preference
+  slice weakest at hit@10 0.2333. Results in bench/longmemeval-results.md.
+  8 harness tests; full suite 938 passed. Backlog P0-P3 now fully checked
+  except maintainer-gated items (registry publish, PyPI upload, awesome-mcp
+  PRs) and the fastembed reruns.
