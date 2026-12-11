@@ -955,7 +955,8 @@ class MemoryStore:
     @_serialized
     def supersede(self, old_id: int, new_id: int,
                   tenant: str = "default") -> dict:
-        old_id, new_id = int(old_id), int(new_id)
+        old_id = _require_int_id(old_id, "supersede endpoint")
+        new_id = _require_int_id(new_id, "supersede endpoint")
         if old_id == new_id:
             raise StoreError("supersede endpoints must differ", E_TYPE)
         # ADR-08: supersession, like linking, is within-tenant only.
