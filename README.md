@@ -80,12 +80,12 @@ override so the ~100MB model downloads once and never again. Minimal version:
 | Tool | Purpose |
 |---|---|
 | `remember(content, kind, metadata, links)` | persist a memory (episodic/semantic/procedural), optional graph links |
-| `recall(query, k, kind, k_fetch)` | hybrid BM25+dense recall with recency/frequency rerank; pool floors at `k` |
+| `recall(query, k, kind, k_fetch, as_of)` | hybrid BM25+dense recall with recency/frequency rerank; pool floors at `k`; `as_of` (epoch ms) hides rows created after it, on every leg |
 | `update_memory(memory_id, content, metadata)` | edit content (re-embeds + reindexes via FTS trigger) and/or merge metadata |
 | `search(sql)` | read-only SELECT/WITH escape hatch against SQLite |
 | `schema()` | tables, column notes, and copy-runnable example queries for `search` |
-| `related(memory_id, max_hops, label)` | undirected graph walk (recursive CTE, cycle-safe, hops clamped 1-8) |
-| `query(spec, k)` | **the unified surface**: one ranked list from all four capabilities in one call. spec keys: `text`/`semantic` (dense+lexical query), `graph_from` (memory id to traverse from), `graph` `{hops, from}`, `kind`, `agent_id`, `filter_metadata` (exact equality), `min_score`. Every row carries `sources` naming its contributing legs. Tenant always comes from the auth context; a spec smuggling `tenant` is rejected. |
+| `related(memory_id, max_hops, label, as_of)` | undirected graph walk (recursive CTE, cycle-safe, hops clamped 1-8); `as_of` also blocks traversal *through* future nodes |
+| `query(spec, k)` | **the unified surface**: one ranked list from all four capabilities in one call. spec keys: `text`/`semantic` (dense+lexical query), `graph_from` (memory id to traverse from), `graph` `{hops, from}`, `kind`, `agent_id`, `filter_metadata` (exact equality), `min_score`, `as_of` (epoch ms temporal fence). Every row carries `sources` naming its contributing legs. Tenant always comes from the auth context; a spec smuggling `tenant` is rejected. |
 | `forget(memory_id)` / `forget_many(ids)` | soft delete one / many |
 | `consolidate(hours)` | episodic → semantic distillation |
 | `stats()` | counts, edges, embedder/index info, dead-ratio, all file sizes |

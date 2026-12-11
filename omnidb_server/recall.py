@@ -76,7 +76,8 @@ def _as_mapping(value) -> dict:
 
 def run_recall(store, query: str, k: int, kind, k_fetch,
                agent_id, reranker, log_query: bool = False,
-               tenant: str = "default", max_hops: int = 2) -> list[dict]:
+               tenant: str = "default", max_hops: int = 2,
+               as_of: int | None = None) -> list[dict]:
     """AUDIT-I08: all legs select live rows of the requested kind/scope.
 
     None means no kind/scope restriction; an empty agent_id is a supplied
@@ -86,6 +87,16 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     the authenticated request (never sourced from the caller), and every query
     here fences rows by `tenant_id = ?` BEFORE any other predicate — so there
     is no query shape that escapes the tenant column.
+
+    `as_of` (epoch ms) is a temporal fence with the same rank as tenant:
+    only rows with `created_ms <= as_of` are visible, on every leg. It
+    answers "what did memory look like at time T" (memory-graph's
+    `as-of`, Zep's present-time query) without a separate history API.
+    Post-filtering by `as_of` after fusion would leak future rows into
+    the ranking and let them consume fetch budget, so the fence is
+    pushed into the SQL legs and the fused-row refetch; the dense leg
+    cannot be timestamp-fenced inside the ANN index, so its candidates
+    are filtered against the row clock before fusion (bounded by fetch).
     """
     t0 = time.perf_counter()
     if k < 1:
@@ -138,10 +149,26 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
             + tenant_cond +
             "AND (? IS NULL OR m.kind = ?) "
             + agent_cond +
+            "AND (? IS NULL OR m.created_ms <= ?) "
             f"ORDER BY bm25({fts}) LIMIT ?",
-            (match_expr, tenant, kind, kind, *agent_params, fetch),
+            (match_expr, tenant, kind, kind, *agent_params, as_of, as_of, fetch),
         ).fetchall()
         sparse_ids = [int(r["rowid"]) for r in rows]
+
+    if as_of is not None and dense_ids:
+        # Temporal fence for the dense leg: the ANN index has no clock, so
+        # drop candidates created after `as_of` before fusion. Bounded by
+        # `fetch` (<= _MAX_RECALL_K); one PK lookup batch via the same
+        # selective filter the other legs use.
+        placeholders = ",".join("?" * len(dense_ids))
+        visible = {
+            int(r[0]) for r in store.conn.execute(
+                f"SELECT id FROM memories WHERE id IN ({placeholders}) "
+                f"AND {_SELECTIVE} AND tenant_id = ? AND created_ms <= ?",
+                (*dense_ids, tenant, as_of),
+            ).fetchall()
+        }
+        dense_ids = [mid for mid in dense_ids if mid in visible]
 
     seed_scores = rrf([dense_ids, sparse_ids], k=store.cfg.rrf_k,
                   weights=[store.cfg.dense_weight, store.cfg.sparse_weight])
@@ -165,7 +192,7 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         budget = store.cfg.graph_expand_budget or max(4 * k, 256)
         graph_ids = store.graph_ranking(
             seeds[:20], kind=kind, agent_id=agent_id, tenant=tenant,
-            depth=max_hops, budget=budget)
+            depth=max_hops, budget=budget, as_of=as_of)
         # Provenance for the unified surface: which rows the graph leg added.
         # Store-side attribute so query() can annotate without a second run.
         try:
@@ -197,8 +224,9 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
                 f"SELECT * FROM memories WHERE id IN ({placeholders}) "
                 f"AND {_SELECTIVE} AND tenant_id = ? "
                 f"AND (? IS NULL OR kind = ?) "
-                "AND (? IS NULL OR agent_id = ?)",
-                [*part, tenant, kind, kind, agent_id, agent_id],
+                "AND (? IS NULL OR agent_id = ?) "
+                "AND (? IS NULL OR created_ms <= ?)",
+                [*part, tenant, kind, kind, agent_id, agent_id, as_of, as_of],
             ).fetchall())
         fused_rows.sort(key=lambda row: (-fused[row["id"]], row["id"]))
         fused_rows = fused_rows[:max(k * 4, k)]

@@ -1007,7 +1007,8 @@ class MemoryStore:
               min_score: float | None = None,
               filter_metadata: dict | None = None,
               text: str | None = None, semantic: str | None = None,
-              graph_from: int | None = None) -> list[dict]:
+              graph_from: int | None = None,
+              as_of: int | None = None) -> list[dict]:
         """One ranked result from all four capabilities (the unified surface).
 
         Reaches the graph by *content* rather than id, and returns one ranked
@@ -1020,6 +1021,8 @@ class MemoryStore:
           kind / agent_id   relational filters (the existing vocabulary)
           filter_metadata   exact metadata equality, JSON-object only
           min_score         post-filter on the final score
+          as_of             temporal fence (epoch ms): only rows with
+                            created_ms <= as_of are visible, on every leg
 
         The tenant fence holds here exactly as on every other tool: `tenant` is
         an internal keyword set by the server from the auth context, and the
@@ -1057,6 +1060,8 @@ class MemoryStore:
             min_score = float(spec["min_score"])
         if spec.get("filter_metadata") is not None:
             filter_metadata = spec["filter_metadata"]
+        if spec.get("as_of") is not None:
+            as_of = int(spec["as_of"])
 
         if not (text or semantic or graph_from):
             raise StoreError(
@@ -1075,7 +1080,7 @@ class MemoryStore:
             effective_query = str(text or semantic or "").strip()
             results = run_recall(self, effective_query, k, kind, None, agent_id,
                                  None, log_query=self._query_log_enabled,
-                                 tenant=tenant, max_hops=max_hops)
+                                 tenant=tenant, max_hops=max_hops, as_of=as_of)
             # Graph participation: run_recall already fused the graph leg when
             # graph_weight > 0. If the caller asked for graph reachability via
             # the spec, we additionally ANNOTATE which rows came via graph.
@@ -1086,7 +1091,7 @@ class MemoryStore:
             assert graph_from is not None, "guarded above: no text implies graph_from"
             results = self._graph_only_query(
                 graph_from, k=k, kind=kind, agent_id=agent_id, tenant=tenant,
-                max_hops=max_hops)
+                max_hops=max_hops, as_of=as_of)
             self._annotate_sources(results, tenant=tenant, graph_only=True)
 
         if min_score is not None:
@@ -1147,12 +1152,12 @@ class MemoryStore:
 
     def _graph_only_query(self, graph_from: int, *, k: int, kind: str | None,
                           agent_id: str | None, tenant: str,
-                          max_hops: int) -> list[dict]:
+                          max_hops: int, as_of: int | None = None) -> list[dict]:
         """Traverse from a known memory id with no text leg at all."""
         ranked = self.graph_ranking([int(graph_from)], kind=kind,
                                     agent_id=agent_id, tenant=tenant,
                                     depth=max_hops,
-                                    budget=max(4 * k, 256))
+                                    budget=max(4 * k, 256), as_of=as_of)
         rows: list[dict] = []
         for mid in ranked[:k]:
             row = self.get(mid, tenant=tenant)
@@ -1164,10 +1169,12 @@ class MemoryStore:
     @_serialized
     def recall(self, query: str, k: int = 5, kind: str | None = None,
                k_fetch: int | None = None, agent_id: str | None = None,
-               reranker: str | None = None, tenant: str = "default") -> list[dict]:
+               reranker: str | None = None, tenant: str = "default",
+               as_of: int | None = None) -> list[dict]:
         from .recall import run_recall
         return run_recall(self, query, k, kind, k_fetch, agent_id, reranker,
-                          log_query=self._query_log_enabled, tenant=tenant)
+                          log_query=self._query_log_enabled, tenant=tenant,
+                          as_of=as_of)
 
     @_serialized
     def search(self, sql: str, tenant: str = "default", *,
@@ -1272,18 +1279,20 @@ class MemoryStore:
     @_serialized
     def related(self, memory_id: int, max_hops: int = 2,
                 label: str | None = None,
-                tenant: str = "default") -> list[dict]:
+                tenant: str = "default",
+                as_of: int | None = None) -> list[dict]:
         # client-supplied hops are clamped: undirected recursion without visit
         # tracking is exponential even with modest depth
         hops = max(1, min(int(max_hops), 8))
         join_cond = "(e.src = walk.node OR e.dst = walk.node)"
         # placeholder order: start node, seen-init, [label], depth limit,
-        # tenant (fence), exclude-start, tenant (final)
+        # tenant (fence), as_of (temporal fence), exclude-start,
+        # tenant (final), as_of (final)
         params: list = [memory_id, memory_id]
         if label is not None:
             join_cond += " AND e.label = ?"
             params.append(label)
-        params.extend([hops, tenant])
+        params.extend([hops, tenant, as_of, as_of])
         rows = self.conn.execute(
             f"""
             WITH RECURSIVE walk(node, depth, seen) AS (
@@ -1302,17 +1311,22 @@ class MemoryStore:
                   -- even a historical one stops here because the neighbour is
                   -- only followed when it belongs to this tenant.
                   AND n.tenant_id = ?
+                  -- temporal fence: `as_of` hides rows created after it,
+                  -- so the walk cannot traverse *through* a future row
+                  -- either (a post-filter would still leak its subtree).
+                  AND (? IS NULL OR n.created_ms <= ?)
                   AND instr(walk.seen, ',' || CAST(n.id AS TEXT) || ',') = 0
             )
             SELECT m.id, m.kind, m.content, MIN(walk.depth) AS depth
             FROM walk JOIN memories m ON m.id = walk.node
             WHERE m.deleted_ms IS NULL AND m.superseded_by IS NULL AND m.id != ?
               AND m.tenant_id = ?
+              AND (? IS NULL OR m.created_ms <= ?)
             GROUP BY m.id, m.kind, m.content
             ORDER BY depth, m.id
             LIMIT 200
             """,
-            [*params, memory_id, tenant],
+            [*params, memory_id, tenant, as_of, as_of],
         ).fetchall()
         return [_row_to_dict(r) for r in rows]
 
@@ -1781,7 +1795,8 @@ class MemoryStore:
     @_serialized
     def graph_ranking(self, seed_ids: list[int], *, kind: str | None,
                       agent_id: str | None, tenant: str = "default",
-                      depth: int = 2, budget: int = 256) -> list[int]:
+                      depth: int = 2, budget: int = 256,
+                      as_of: int | None = None) -> list[int]:
         """Ranked ids reachable from `seed_ids`, best first. Seeds excluded.
 
         The graph leg's SQL half; the ranking is `graph_leg.graph_expand`, which
@@ -1810,7 +1825,7 @@ class MemoryStore:
         budget = max(1, min(int(budget), _GRAPH_MAX_BUDGET))
 
         adjacency = self._graph_adjacency(seeds, kind=kind, agent_id=agent_id,
-                                         tenant=tenant, depth=depth)
+                                         tenant=tenant, depth=depth, as_of=as_of)
         if not adjacency:
             return []
         # Score-weighted restart masses from the fused ranking. `rrf_k` plays two
@@ -1828,7 +1843,7 @@ class MemoryStore:
 
     def _graph_adjacency(self, seeds: list[int], *, kind: str | None,
                          agent_id: str | None, tenant: str,
-                         depth: int) -> dict[int, set[int]]:
+                         depth: int, as_of: int | None = None) -> dict[int, set[int]]:
         """Bounded, fenced adjacency around `seeds`, level by level.
 
         Probes `edges` per direction per level rather than with one `OR`, so
@@ -1860,11 +1875,13 @@ class MemoryStore:
               AND ma.deleted_ms IS NULL AND ma.superseded_by IS NULL
               AND (? IS NULL OR ma.kind = ?)
               AND (? IS NULL OR ma.agent_id = ?)
+              AND (? IS NULL OR ma.created_ms <= ?)
             CROSS JOIN memories mb ON mb.id = e.{other}
               AND mb.tenant_id = ?
               AND mb.deleted_ms IS NULL AND mb.superseded_by IS NULL
               AND (? IS NULL OR mb.kind = ?)
               AND (? IS NULL OR mb.agent_id = ?)
+              AND (? IS NULL OR mb.created_ms <= ?)
             WHERE e.{side} IN ({placeholders})
             ORDER BY a, b
             LIMIT ?
@@ -1889,8 +1906,8 @@ class MemoryStore:
                             select.format(side=side, other=other)
                             + probe.format(side=side, other=other,
                                            placeholders=placeholders),
-                            [tenant, kind, kind, agent_id, agent_id,
-                             tenant, kind, kind, agent_id, agent_id,
+                            [tenant, kind, kind, agent_id, agent_id, as_of, as_of,
+                             tenant, kind, kind, agent_id, agent_id, as_of, as_of,
                              *part, _GRAPH_MAX_EDGES_PER_PROBE],
                         ).fetchall()
                         for row in rows:

@@ -74,6 +74,9 @@ def main(argv: list[str] | None = None) -> int:
     p_recall.add_argument("--agent-id", default=None)
     p_recall.add_argument("--reranker", default=None,
                           help="omnidb_server.rerank REGISTRY name")
+    p_recall.add_argument("--as-of", type=int, default=None, dest="as_of",
+                          help="epoch ms; only memories created at or before "
+                               "it are visible (temporal fence)")
     p_remember = sub.add_parser("remember", parents=[common],
                                 help="persist one memory from the shell (JSON)")
     p_remember.add_argument("content")
@@ -302,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(store.recall(
                     args.query, k=args.k, kind=args.kind,
                     agent_id=args.agent_id, reranker=args.reranker,
+                    as_of=args.as_of,
                 ), indent=2))
             elif args.command == "remember":
                 metadata = None

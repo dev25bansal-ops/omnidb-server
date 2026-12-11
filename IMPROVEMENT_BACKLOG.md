@@ -18,7 +18,7 @@ impact-per-effort. Check items off as they land; note the commit.
 
 - [ ] Typed edge labels beyond strings? (memory-graph: SOLVES/CAUSES/…)
       — OmniDB already stores labels; add named presets + docs, not schema
-- [ ] Temporal/as-of queries (memory-graph, Zep): `related(as_of=ms)`,
+- [x] Temporal/as-of queries (memory-graph, Zep): `related(as_of=ms)`,
       `query({as_of})` filtering on created_ms / validity window
 - [ ] Session briefing command (`briefing`): top recent memories by kind
       for an agent waking up cold — CLI + MCP tool
@@ -52,3 +52,8 @@ impact-per-effort. Check items off as they land; note the commit.
   homepage + 10 topics set live; pyproject URLs fixed (real owner, +
   Repository/Issues); README gained the "How it compares" table linking
   COMPETITIVE_LANDSCAPE.md. Committed with this log update.
+- 2026-12-11 — P1 temporal fence (loop tick 2): `as_of` (epoch ms) on
+  `recall`/`query`/`related` (store, MCP tools, CLI `--as-of`), fenced into
+  every SQL leg, the dense-candidate filter, the graph both-endpoints join,
+  and the related() walk (no traversal *through* future nodes). 6 new tests
+  in tests/test_as_of_temporal.py; full suite 858 passed.

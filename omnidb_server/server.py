@@ -74,15 +74,17 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
     @mcp.tool()
     async def recall(query: str, k: int = 5, kind: str | None = None,
                      k_fetch: int | None = None, agent_id: str | None = None,
-                     reranker: str | None = None) -> list[dict]:
+                     reranker: str | None = None,
+                     as_of: int | None = None) -> list[dict]:
         """Hybrid recall over memories: BM25 + dense-vector fusion with recency/frequency rerank.
 
         agent_id restricts results to memories saved by that agent (None searches all);
-        reranker optionally reorders results via an omnidb_server.rerank REGISTRY name.
+        reranker optionally reorders results via an omnidb_server.rerank REGISTRY name;
+        as_of (epoch ms) hides memories created after that instant, on every leg.
         """
         return await _call(store.recall, query, k=k, kind=kind, k_fetch=k_fetch,
                            agent_id=agent_id, reranker=reranker,
-                           tenant=resolve_tenant())
+                           tenant=resolve_tenant(), as_of=as_of)
 
     @mcp.tool()
     async def query(spec: dict, k: int = 5) -> list[dict]:
@@ -90,7 +92,8 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
 
         spec keys: text (lexical+vector query), graph_from (a memory id to start
         traversing from), kind, agent_id, max_hops, filter_metadata (exact
-        metadata equality), min_score. Tenant is set by the server, never by the
+        metadata equality), min_score, as_of (epoch ms; only rows created at or
+        before it are visible, on every leg). Tenant is set by the server, never by the
         caller; a spec containing a `tenant` key is rejected.
 
         Returns one list ranked by score, each row carrying `sources` naming the
@@ -119,10 +122,15 @@ def attach_tools(mcp, store, tenant_resolver=None, *, unscoped_search=False):
 
     @mcp.tool()
     async def related(memory_id: int, max_hops: int = 2,
-                      label: str | None = None) -> list[dict]:
-        """Graph walk from a memory through its links (recursive CTE, undirected)."""
+                      label: str | None = None,
+                      as_of: int | None = None) -> list[dict]:
+        """Graph walk from a memory through its links (recursive CTE, undirected).
+
+        as_of (epoch ms) hides memories created after that instant, including
+        as walk intermediates.
+        """
         return await _call(store.related, memory_id, max_hops=max_hops,
-                           label=label, tenant=resolve_tenant())
+                           label=label, tenant=resolve_tenant(), as_of=as_of)
 
     @mcp.tool()
     async def update_memory(memory_id: int, content: str | None = None,
