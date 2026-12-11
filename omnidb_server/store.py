@@ -116,6 +116,22 @@ def _require_int_id(value, what: str) -> int:
     return value
 
 
+def _optional_int_field(item: dict, field: str) -> int | None:
+    """Exact-integer check for an optional caller-supplied numeric field.
+
+    Same rule as _require_int_id, but None (field omitted or explicitly
+    None) stays None so the caller applies its default. The old
+    ``int(item.get(field) or default)`` coerced strings/floats/bools
+    silently and also rewrote a legitimate 0 to the default.
+    """
+    value = item.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StoreError(f"{field} must be an integer", E_TYPE)
+    return value
+
+
 def _with_took(result: dict, t0: float) -> dict:
     result["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
     return result
@@ -667,9 +683,12 @@ class MemoryStore:
             trigger_patterns_list.append(
                 json.dumps(patterns) if patterns is not None else None
             )
-            created_mses.append(int(item.get("created_ms") or now_ms))
-            access_counts.append(int(item.get("access_count") or 0))
-            explicit_ids.append(item.get("_explicit_id"))
+            created = _optional_int_field(item, "created_ms")
+            created_mses.append(now_ms if created is None else created)
+            access = _optional_int_field(item, "access_count")
+            access_counts.append(0 if access is None else access)
+            explicit = _optional_int_field(item, "_explicit_id")
+            explicit_ids.append(explicit)
             # ADR-08: the tenant is validated below, at the store boundary. The
             # auth layer validates too, but the store is what every other caller
             # (CLI --tenant, skills, the public Python API) reaches first, so it
@@ -700,7 +719,7 @@ class MemoryStore:
                 extras.append(("trigger_patterns", patterns_i))
             explicit_i = explicit_ids[i]
             if explicit_i is not None:
-                extras.append(("id", int(explicit_i)))
+                extras.append(("id", explicit_i))
             per_row_extra.append(extras)
 
         # Reuse one SQL template for the per-row INSERTs. Optional columns
