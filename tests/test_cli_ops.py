@@ -12,7 +12,6 @@ from conftest import make_store
 
 from omnidb_server import cli
 from omnidb_server.server import _acquire_home_lock, _release_home_lock
-from omnidb_server.tenancy import TenantError
 
 
 def test_cli_check_reports_integrity_json(tmp_path, capsys):
@@ -190,7 +189,7 @@ def test_serve_http_build_stack_failure_releases_home_lock(tmp_path, monkeypatch
 
 
 def test_serve_http_without_tenant_credentials_refuses_before_listener(
-        tmp_path, monkeypatch, _hermetic_http_env):
+        tmp_path, monkeypatch, capsys, _hermetic_http_env):
     home = tmp_path / "home"
     home.mkdir()
 
@@ -199,17 +198,18 @@ def test_serve_http_without_tenant_credentials_refuses_before_listener(
         "omnidb_server.http_server.run_http",
         lambda *args, **kwargs: listener_calls.append((args, kwargs)),
     )
-    # CURRENT BEHAVIOR (judgment call in the report to the parent session):
-    # TenantError from build_registry escapes cli.main uncaught. It is NOT in
-    # the handled tuple at cli.py:362-366 (StoreError, DbError, EmbeddingError,
-    # VectorIndexError, ConfigError), so today an operator missing credentials
-    # gets a traceback ending in a clear message, not exit 2. Pinned as-is.
-    with pytest.raises(TenantError, match="requires at least one tenant credential"):
-        cli.main(["serve-http", "--home", str(home)])
+    # TenantError is in cli.main's handled tuple: exit 2 with the guidance
+    # message on stderr, no traceback. (Before the fix this escaped uncaught.)
+    rc = cli.main(["serve-http", "--home", str(home)])
 
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "requires at least one tenant credential" in err
+    assert "Traceback" not in err
     # Fail-closed: the listener was never started.
     assert listener_calls == []
     # ...and the `finally` released the home lock on the way out.
-    fd, err = _reacquire_lock(home)
-    assert err is None, f"home lock leaked after credential refusal: {err}"
+    fd, lock_err = _reacquire_lock(home)
+    assert lock_err is None, f"home lock leaked after credential refusal: {lock_err}"
     _release_home_lock(fd)
