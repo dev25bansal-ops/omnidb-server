@@ -55,26 +55,42 @@ _BASE = dict(rrf=1.0, age_ms=0.0, access_count=1, half_life_ms=1000.0)
 # scoring.final_score: non-finite must reject, never propagate
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("override", [
-    {"rrf": float("nan")},
-    {"rrf": float("inf")},
-    {"rrf": float("-inf")},
-    {"age_ms": float("nan")},
-    {"age_ms": float("inf")},
-    {"half_life_ms": float("nan")},
-    {"half_life_ms": float("-inf")},
-    {"recency_weight": float("nan")},
-    {"recency_weight": float("inf")},
-    {"freq_weight": float("inf")},
-    {"access_count": float("nan")},
-    {"access_count": float("inf")},
-    {"access_count": 10**400},
-    {"half_life_ms": 10**400},
-], ids=[
-    "rrf-nan", "rrf-inf", "rrf--inf", "age-nan", "age-inf", "half-life-nan",
-    "half-life--inf", "recency-w-nan", "recency-w-inf", "freq-w-inf",
-    "access-nan", "access-inf", "access-huge-int", "half-life-huge-int",
-])
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"rrf": float("nan")},
+        {"rrf": float("inf")},
+        {"rrf": float("-inf")},
+        {"age_ms": float("nan")},
+        {"age_ms": float("inf")},
+        {"half_life_ms": float("nan")},
+        {"half_life_ms": float("-inf")},
+        {"recency_weight": float("nan")},
+        {"recency_weight": float("inf")},
+        {"freq_weight": float("inf")},
+        {"access_count": float("nan")},
+        {"access_count": float("inf")},
+        {"access_count": 10**400},
+        {"half_life_ms": 10**400},
+    ],
+    ids=[
+        "rrf-nan",
+        "rrf-inf",
+        "rrf--inf",
+        "age-nan",
+        "age-inf",
+        "half-life-nan",
+        "half-life--inf",
+        "recency-w-nan",
+        "recency-w-inf",
+        "freq-w-inf",
+        "access-nan",
+        "access-inf",
+        "access-huge-int",
+        "half-life-huge-int",
+    ],
+)
 def test_final_score_rejects_non_finite_with_store_error(override):
     """NaN/inf used to flow straight into the returned score (silent
     corruption: a NaN score sorts unpredictably and round-trips through
@@ -84,20 +100,31 @@ def test_final_score_rejects_non_finite_with_store_error(override):
     assert raised.value.code == E_TYPE
 
 
-@pytest.mark.parametrize("override", [
-    {"rrf": "1.5"},
-    {"rrf": "not-a-number"},
-    {"age_ms": "1000"},
-    {"rrf": None},
-    {"rrf": object()},
-    {"access_count": "3"},
-    {"half_life_ms": None},
-    {"recency_weight": "0.2"},
-    {"freq_weight": None},
-], ids=[
-    "rrf-num-str", "rrf-bad-str", "age-str", "rrf-none", "rrf-object",
-    "access-str", "half-life-none", "recency-w-str", "freq-w-none",
-])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"rrf": "1.5"},
+        {"rrf": "not-a-number"},
+        {"age_ms": "1000"},
+        {"rrf": None},
+        {"rrf": object()},
+        {"access_count": "3"},
+        {"half_life_ms": None},
+        {"recency_weight": "0.2"},
+        {"freq_weight": None},
+    ],
+    ids=[
+        "rrf-num-str",
+        "rrf-bad-str",
+        "age-str",
+        "rrf-none",
+        "rrf-object",
+        "access-str",
+        "half-life-none",
+        "recency-w-str",
+        "freq-w-none",
+    ],
+)
 def test_final_score_rejects_wrong_types_with_store_error(override):
     """``float()`` alone leaked raw ValueError/TypeError for str/None/
     object and silently accepted numeric strings. Now: StoreError OMN-002."""
@@ -110,18 +137,22 @@ def test_final_score_accepts_decimal_numbers():
     """Control: Decimal is a legitimate real number (JSON-ish callers,
     money-adjacent pipelines). ``float()`` coercion keeps working."""
     score, recency, frequency = final_score(
-        rrf=Decimal("1.5"), age_ms=Decimal("5"), access_count=1,
-        half_life_ms=1000.0)
+        rrf=Decimal("1.5"), age_ms=Decimal("5"), access_count=1, half_life_ms=1000.0
+    )
     assert math.isfinite(score)
     assert score == 1.5 + 0.15 * recency + 0.05 * frequency
 
 
-@pytest.mark.parametrize("override", [
-    {"access_count": True},
-    {"access_count": False},
-    {"rrf": True},
-    {"recency_weight": False},
-], ids=["access-true", "access-false", "rrf-true", "recency-w-false"])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"access_count": True},
+        {"access_count": False},
+        {"rrf": True},
+        {"recency_weight": False},
+    ],
+    ids=["access-true", "access-false", "rrf-true", "recency-w-false"],
+)
 def test_final_score_rejects_bool_inputs(override):
     """Bool is an int subclass; ``float(True) == 1.0`` silently accepted
     it as the number. House policy (``store._require_finite_score``,
@@ -135,33 +166,40 @@ def test_final_score_rejects_bool_inputs(override):
 # scoring.temporal_term
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("age_ms,half_life_ms,weight", [
-    (0.0, 1000.0, float("nan")),
-    (0.0, 1000.0, float("inf")),
-    (float("nan"), 1000.0, 0.1),
-    (float("inf"), 1000.0, 0.1),
-    (0.0, float("nan"), 0.1),
-    (0.0, float("-inf"), 0.1),
-    (10**400, 1000.0, 0.1),
-    (0.0, float("inf"), 0.1),
-    (0.0, 10**400, 0.1),
-], ids=["w-nan", "w-inf", "age-nan", "age-inf", "hl-nan", "hl--inf",
-        "age-huge-int", "hl-inf", "hl-huge-int"])
-def test_temporal_term_rejects_non_finite_when_present(age_ms, half_life_ms,
-                                                      weight):
+
+@pytest.mark.parametrize(
+    "age_ms,half_life_ms,weight",
+    [
+        (0.0, 1000.0, float("nan")),
+        (0.0, 1000.0, float("inf")),
+        (float("nan"), 1000.0, 0.1),
+        (float("inf"), 1000.0, 0.1),
+        (0.0, float("nan"), 0.1),
+        (0.0, float("-inf"), 0.1),
+        (10**400, 1000.0, 0.1),
+        (0.0, float("inf"), 0.1),
+        (0.0, 10**400, 0.1),
+    ],
+    ids=["w-nan", "w-inf", "age-nan", "age-inf", "hl-nan", "hl--inf", "age-huge-int", "hl-inf", "hl-huge-int"],
+)
+def test_temporal_term_rejects_non_finite_when_present(age_ms, half_life_ms, weight):
     with pytest.raises(StoreError) as raised:
         temporal_term(age_ms, half_life_ms, weight, present_tense=True)
     assert raised.value.code == E_TYPE
 
 
-@pytest.mark.parametrize("age_ms,weight", [
-    ("x", 0.1),
-    (None, 0.1),
-    (object(), 0.1),
-    (0.0, "x"),
-    (0.0, None),
-    (0.0, object()),
-], ids=["age-str", "age-none", "age-object", "w-str", "w-none", "w-object"])
+@pytest.mark.parametrize(
+    "age_ms,weight",
+    [
+        ("x", 0.1),
+        (None, 0.1),
+        (object(), 0.1),
+        (0.0, "x"),
+        (0.0, None),
+        (0.0, object()),
+    ],
+    ids=["age-str", "age-none", "age-object", "w-str", "w-none", "w-object"],
+)
 def test_temporal_term_rejects_wrong_types_when_present(age_ms, weight):
     with pytest.raises(StoreError) as raised:
         temporal_term(age_ms, 1000.0, weight, present_tense=True)
@@ -187,9 +225,12 @@ def test_temporal_term_present_tense_truthiness_is_accepted():
 # scoring.is_present_tense_query
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("bad", [123, 1.5, b"latest", ["latest"], {"q": 1},
-                                 object(), True], ids=[
-    "int", "float", "bytes", "list", "dict", "object", "bool"])
+
+@pytest.mark.parametrize(
+    "bad",
+    [123, 1.5, b"latest", ["latest"], {"q": 1}, object(), True],
+    ids=["int", "float", "bytes", "list", "dict", "object", "bool"],
+)
 def test_is_present_tense_query_rejects_non_string(bad):
     """Non-str input used to raise raw ``re`` TypeError. The store taxonomy
     is the contract every other scope validator in this codebase uses."""
@@ -209,35 +250,47 @@ def test_is_present_tense_query_none_and_empty_are_false():
 # config finite gate: the production wall behind scoring's guard
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("field,value", [
-    ("recency_weight", float("nan")),
-    ("recency_weight", float("inf")),
-    ("freq_weight", float("nan")),
-    ("temporal_weight", float("inf")),
-    ("half_life_hours", float("nan")),
-    ("half_life_hours", float("inf")),
-    ("dense_weight", float("inf")),
-    ("graph_weight", float("nan")),
-    ("recency_weight", 10**400),
-    ("persist_every_s", float("inf")),
-], ids=[
-    "recency-nan", "recency-inf", "freq-nan", "temporal-inf",
-    "half-life-nan", "half-life-inf", "dense-inf", "graph-nan",
-    "recency-huge-int", "persist-every-inf"])
-def test_config_rejects_non_finite_weights_on_direct_construction(
-        tmp_path, field, value):
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("recency_weight", float("nan")),
+        ("recency_weight", float("inf")),
+        ("freq_weight", float("nan")),
+        ("temporal_weight", float("inf")),
+        ("half_life_hours", float("nan")),
+        ("half_life_hours", float("inf")),
+        ("dense_weight", float("inf")),
+        ("graph_weight", float("nan")),
+        ("recency_weight", 10**400),
+        ("persist_every_s", float("inf")),
+    ],
+    ids=[
+        "recency-nan",
+        "recency-inf",
+        "freq-nan",
+        "temporal-inf",
+        "half-life-nan",
+        "half-life-inf",
+        "dense-inf",
+        "graph-nan",
+        "recency-huge-int",
+        "persist-every-inf",
+    ],
+)
+def test_config_rejects_non_finite_weights_on_direct_construction(tmp_path, field, value):
     """Control/defense-in-depth: ``_coerce`` rejects non-finite at load,
     but ``__post_init__`` only type-checks — a programmatic
     ``Config(recency_weight=nan)`` used to construct happily and poison
     every score. Now ``ConfigError`` at construction."""
     with pytest.raises(ConfigError):
-        Config(home=tmp_path, embedder="hashing", vector_index="brute",
-               **{field: value})
+        Config(home=tmp_path, embedder="hashing", vector_index="brute", **{field: value})
 
 
 # ---------------------------------------------------------------------------
 # recall.run_recall k guard (via store.query, which passes k unvalidated)
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def store(tmp_path):
@@ -248,8 +301,7 @@ def store(tmp_path):
         st.close()
 
 
-@pytest.mark.parametrize("bad", ["2", 2.9, True, None], ids=[
-    "str", "float", "bool", "none"])
+@pytest.mark.parametrize("bad", ["2", 2.9, True, None], ids=["str", "float", "bool", "none"])
 def test_query_rejects_non_integer_k_typed(store, bad):
     """``store.query(k=...)`` forwards ``k`` raw into ``run_recall``, whose
     ``k < 1`` guard raised raw TypeError for str/None and silently coerced
@@ -286,19 +338,23 @@ def test_recall_and_query_reject_non_string_query(store):
 # recall helpers: _as_mapping / _compiled_pattern (previously unpinned)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("value,expected", [
-    ({"a": 1}, {"a": 1}),
-    ('{"a": 1}', {"a": 1}),
-    ("[1, 2]", {}),
-    ('"just a string"', {}),
-    ("42", {}),
-    ("{not json", {}),
-    (None, {}),
-    (42, {}),
-    ([1, 2], {}),
-    (b'{"a": 1}', {}),
-], ids=["dict", "json-obj", "json-list", "json-str", "json-num", "bad-json",
-        "none", "int", "list-obj", "bytes-json"])
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ({"a": 1}, {"a": 1}),
+        ('{"a": 1}', {"a": 1}),
+        ("[1, 2]", {}),
+        ('"just a string"', {}),
+        ("42", {}),
+        ("{not json", {}),
+        (None, {}),
+        (42, {}),
+        ([1, 2], {}),
+        (b'{"a": 1}', {}),
+    ],
+    ids=["dict", "json-obj", "json-list", "json-str", "json-num", "bad-json", "none", "int", "list-obj", "bytes-json"],
+)
 def test_as_mapping_tolerates_every_non_object(value, expected):
     """Audit C11: metadata is a JSON column that can hold any JSON value;
     the skill-trigger merge splats it, so non-objects must become ``{}``

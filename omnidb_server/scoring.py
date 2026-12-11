@@ -46,9 +46,15 @@ def _finite_number(value: object, what: str) -> float:
     return number
 
 
-def final_score(*, rrf: float, age_ms: float, access_count: int,
-                half_life_ms: float, recency_weight: float = 0.15,
-                freq_weight: float = 0.05) -> tuple[float, float, float]:
+def final_score(
+    *,
+    rrf: float,
+    age_ms: float,
+    access_count: int,
+    half_life_ms: float,
+    recency_weight: float = 0.15,
+    freq_weight: float = 0.05,
+) -> tuple[float, float, float]:
     """Combine fusion rank, recency decay, and log-frequency into one score.
 
     Returns (score, recency, frequency). Properties (property-tested):
@@ -123,8 +129,7 @@ def is_present_tense_query(query: str) -> bool:
     return _PRESENT_TENSE_RE.search(query) is not None
 
 
-def temporal_term(age_ms: float, half_life_ms: float, weight: float,
-                  *, present_tense: bool) -> float:
+def temporal_term(age_ms: float, half_life_ms: float, weight: float, *, present_tense: bool) -> float:
     """Extra score for a row under a present-tense query: weight * freshness.
 
     Zero unless the query is present-tense AND the configured weight is

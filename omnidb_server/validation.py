@@ -6,6 +6,7 @@ can rely on the configured size bounds. This module is dependency-free so
 both store.py and portability.py can share one contract; callers translate
 the raised TypeError/ValueError onto the OMN-* error taxonomy.
 """
+
 from __future__ import annotations
 
 # AUDIT-I06: admission bounds for procedural trigger patterns. The matcher
@@ -25,12 +26,9 @@ def validate_content(content: object, max_chars: int) -> str:
     # (tick 47). bool is an int subclass and True==1 would silently cap
     # at one char; reject it like every other exact-int gate here.
     if isinstance(max_chars, bool) or not isinstance(max_chars, int):
-        raise TypeError(
-            f"max_chars must be an integer, got {type(max_chars).__name__}")
+        raise TypeError(f"max_chars must be an integer, got {type(max_chars).__name__}")
     if len(content) > max_chars:
-        raise ValueError(
-            f"content exceeds max_content_chars ({len(content)} > {max_chars} chars)"
-        )
+        raise ValueError(f"content exceeds max_content_chars ({len(content)} > {max_chars} chars)")
     return content
 
 
@@ -40,18 +38,12 @@ def validate_trigger_patterns(patterns: object) -> list[str]:
     if not isinstance(patterns, list):
         raise TypeError("trigger_patterns must be a list of strings")
     if len(patterns) > MAX_TRIGGER_PATTERNS:
-        raise ValueError(
-            f"trigger_patterns exceeds {MAX_TRIGGER_PATTERNS} entries "
-            f"(got {len(patterns)})"
-        )
+        raise ValueError(f"trigger_patterns exceeds {MAX_TRIGGER_PATTERNS} entries (got {len(patterns)})")
     out: list[str] = []
     for pat in patterns:
         if not isinstance(pat, str):
             raise TypeError("each trigger pattern must be a string")
         if len(pat) > MAX_TRIGGER_PATTERN_CHARS:
-            raise ValueError(
-                f"trigger pattern exceeds {MAX_TRIGGER_PATTERN_CHARS} chars "
-                f"(got {len(pat)})"
-            )
+            raise ValueError(f"trigger pattern exceeds {MAX_TRIGGER_PATTERN_CHARS} chars (got {len(pat)})")
         out.append(pat)
     return out

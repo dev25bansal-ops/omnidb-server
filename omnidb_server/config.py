@@ -21,9 +21,7 @@ def validate_selector(name: str, value: object, accepted: tuple[str, ...]) -> st
     # cli.main's handled tuple) but programmatic callers could not tell a
     # config typo from a request error.
     if not isinstance(value, str) or value not in accepted:
-        raise ConfigError(
-            f"config value {name} must be one of {', '.join(accepted)} (got {value!r})"
-        )
+        raise ConfigError(f"config value {name} must be one of {', '.join(accepted)} (got {value!r})")
     return value
 
 
@@ -341,9 +339,7 @@ class Config:
                 source[field.name] = str(home_toml) if home_toml.is_file() else "toml"
 
         values["home"] = arg_home or env_home or resolved_home
-        source["home"] = ("cli" if arg_home
-                          else "env:OMNIDB_HOME" if env_home
-                          else "default")
+        source["home"] = "cli" if arg_home else "env:OMNIDB_HOME" if env_home else "default"
         cfg = Config(**values)
         _validate_config(cfg)
         return cfg, source
@@ -384,9 +380,7 @@ def _validate_field_types(cfg: "Config") -> None:
         elif default is None:
             ok = value is None or isinstance(value, str)
         if not ok:
-            raise ConfigError(
-                f"config value {field.name} has wrong type "
-                f"{type(value).__name__} (got {value!r})")
+            raise ConfigError(f"config value {field.name} has wrong type {type(value).__name__} (got {value!r})")
         # Finite gate for float fields (tick 47): `_coerce` rejects
         # NaN/inf on the env/TOML load path, but direct construction
         # only type-checked, so Config(recency_weight=nan) built
@@ -399,9 +393,7 @@ def _validate_field_types(cfg: "Config") -> None:
             except (OverflowError, TypeError, ValueError):
                 finite = False
             if not finite:
-                raise ConfigError(
-                    f"config value {field.name} must be finite "
-                    f"(got {value!r})")
+                raise ConfigError(f"config value {field.name} must be finite (got {value!r})")
 
 
 def _validate_config(cfg: "Config") -> None:
@@ -431,35 +423,30 @@ def _validate_config(cfg: "Config") -> None:
         ("graph_decay", 0.0 < cfg.graph_decay <= 1.0, "must be in (0, 1]"),
         # 0 carries a DIFFERENT meaning from small non-zero, so the message
         # names both: a typo should be diagnosable from the error alone.
-        ("graph_expand_budget",
-         cfg.graph_expand_budget == 0 or 32 <= cfg.graph_expand_budget <= 8192,
-         "must be 0 (derive from k) or in [32, 8192]"),
+        (
+            "graph_expand_budget",
+            cfg.graph_expand_budget == 0 or 32 <= cfg.graph_expand_budget <= 8192,
+            "must be 0 (derive from k) or in [32, 8192]",
+        ),
         ("max_search_rows", cfg.max_search_rows >= 1, "must be >= 1"),
         ("persist_every_ops", cfg.persist_every_ops >= 1, "must be >= 1"),
         ("persist_every_s", cfg.persist_every_s > 0, "must be > 0"),
         ("persist_min_ops", cfg.persist_min_ops >= 1, "must be >= 1"),
         ("persist_max_s", cfg.persist_max_s > 0, "must be > 0"),
-        ("dead_compact_ratio", 0 < cfg.dead_compact_ratio <= 1,
-         "must be in (0, 1]"),
+        ("dead_compact_ratio", 0 < cfg.dead_compact_ratio <= 1, "must be in (0, 1]"),
         ("half_life_hours", cfg.half_life_hours > 0, "must be > 0"),
         ("recency_weight", cfg.recency_weight >= 0, "must be >= 0"),
         ("freq_weight", cfg.freq_weight >= 0, "must be >= 0"),
-        ("temporal_weight", cfg.temporal_weight >= 0,
-         "must be >= 0 (0 disables the present-tense boost)"),
+        ("temporal_weight", cfg.temporal_weight >= 0, "must be >= 0 (0 disables the present-tense boost)"),
         ("agent_overfetch", cfg.agent_overfetch >= 1.0, "must be >= 1.0"),
         ("ef_search", cfg.ef_search >= 16, "must be >= 16"),
         ("max_content_chars", cfg.max_content_chars >= 1, "must be >= 1"),
         ("query_retention_rows", cfg.query_retention_rows >= 0, "must be >= 0"),
-        ("http_max_body_bytes", cfg.http_max_body_bytes >= 1,
-         "must be >= 1 (raise it rather than disabling the cap)"),
-        ("http_rate_per_minute", cfg.http_rate_per_minute >= 0,
-         "must be >= 0 (0 disables)"),
-        ("http_ip_rate_per_minute", cfg.http_ip_rate_per_minute >= 0,
-         "must be >= 0 (0 disables)"),
-        ("consolidation_chunk_episodes", cfg.consolidation_chunk_episodes >= 1,
-         "must be >= 1"),
-        ("consolidation_min_confidence",
-         0.0 <= cfg.consolidation_min_confidence <= 1.0, "must be in [0, 1]"),
+        ("http_max_body_bytes", cfg.http_max_body_bytes >= 1, "must be >= 1 (raise it rather than disabling the cap)"),
+        ("http_rate_per_minute", cfg.http_rate_per_minute >= 0, "must be >= 0 (0 disables)"),
+        ("http_ip_rate_per_minute", cfg.http_ip_rate_per_minute >= 0, "must be >= 0 (0 disables)"),
+        ("consolidation_chunk_episodes", cfg.consolidation_chunk_episodes >= 1, "must be >= 1"),
+        ("consolidation_min_confidence", 0.0 <= cfg.consolidation_min_confidence <= 1.0, "must be in [0, 1]"),
     ]
     bad = [(name, rule) for name, ok, rule in checks if not ok]
     if bad:

@@ -10,6 +10,7 @@ cost -- which is the niche OmniDB occupies against Mem0's LLM extraction.
 `entities` (a JSON list) unless the caller supplied their own `entities`
 or the store config disables extraction (`extract_entities=False`).
 """
+
 from __future__ import annotations
 
 import re
@@ -24,8 +25,7 @@ _WORD = r"[A-Z][a-zA-Z0-9']*[a-z]+[a-zA-Z0-9']*"
 _SPAN = rf"{_WORD}(?:\s+{_CONNECTOR}\s+{_WORD}|\s+{_WORD})*"
 
 _URL_RE = re.compile(r"https?://[^\s\"'<>()\[\]{}|]+")
-_CAMEL_RE = re.compile(
-    r"\b(?=[A-Za-z]*[a-z])[A-Za-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]+\b")
+_CAMEL_RE = re.compile(r"\b(?=[A-Za-z]*[a-z])[A-Za-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]+\b")
 _SPAN_RE = re.compile(rf"\b{_SPAN}\b")
 
 

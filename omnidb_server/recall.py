@@ -74,10 +74,20 @@ def _as_mapping(value) -> dict:
     return {}
 
 
-def run_recall(store, query: str, k: int, kind, k_fetch,
-               agent_id, reranker, log_query: bool = False,
-               tenant: str = "default", max_hops: int = 2,
-               as_of: int | None = None, read_only: bool = False) -> list[dict]:
+def run_recall(
+    store,
+    query: str,
+    k: int,
+    kind,
+    k_fetch,
+    agent_id,
+    reranker,
+    log_query: bool = False,
+    tenant: str = "default",
+    max_hops: int = 2,
+    as_of: int | None = None,
+    read_only: bool = False,
+) -> list[dict]:
     """AUDIT-I08: all legs select live rows of the requested kind/scope.
 
     None means no kind/scope restriction; an empty agent_id is a supplied
@@ -108,8 +118,7 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     if k < 1:
         raise StoreError("k must be >= 1", E_TYPE)
     k = min(k, _MAX_RECALL_K)
-    fetch = min(max(int(k_fetch) if k_fetch else store.cfg.k_fetch, k),
-                _MAX_RECALL_K)
+    fetch = min(max(int(k_fetch) if k_fetch else store.cfg.k_fetch, k), _MAX_RECALL_K)
     if agent_id is not None and store.cfg.agent_overfetch > 1.0:
         # PERF-08: the dense leg is global-ANN-then-filter, so when scoped by
         # agent_id the foreign rows it returns will be dropped. Over-fetch
@@ -152,10 +161,10 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
             f"SELECT f.rowid FROM {fts} f "
             "JOIN memories m ON m.id = f.rowid "
             f"WHERE {fts} MATCH ? AND m.{_SELECTIVE} "
-            + tenant_cond +
-            "AND (? IS NULL OR m.kind = ?) "
-            + agent_cond +
-            "AND (? IS NULL OR m.created_ms <= ?) "
+            + tenant_cond
+            + "AND (? IS NULL OR m.kind = ?) "
+            + agent_cond
+            + "AND (? IS NULL OR m.created_ms <= ?) "
             f"ORDER BY bm25({fts}) LIMIT ?",
             (match_expr, tenant, kind, kind, *agent_params, as_of, as_of, fetch),
         ).fetchall()
@@ -168,7 +177,8 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         # selective filter the other legs use.
         placeholders = ",".join("?" * len(dense_ids))
         visible = {
-            int(r[0]) for r in store.conn.execute(
+            int(r[0])
+            for r in store.conn.execute(
                 f"SELECT id FROM memories WHERE id IN ({placeholders}) "
                 f"AND {_SELECTIVE} AND tenant_id = ? AND created_ms <= ?",
                 (*dense_ids, tenant, as_of),
@@ -176,8 +186,9 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         }
         dense_ids = [mid for mid in dense_ids if mid in visible]
 
-    seed_scores = rrf([dense_ids, sparse_ids], k=store.cfg.rrf_k,
-                  weights=[store.cfg.dense_weight, store.cfg.sparse_weight])
+    seed_scores = rrf(
+        [dense_ids, sparse_ids], k=store.cfg.rrf_k, weights=[store.cfg.dense_weight, store.cfg.sparse_weight]
+    )
 
     # ADR-08 / W3-3: the graph leg. Off when graph_weight == 0.0, so the guard
     # is the weight itself — no separate flag that can disagree with it and
@@ -193,12 +204,11 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         # tie-break, so the seeds get their own explicit (-score, id) order
         # rather than inheriting a tie-break-free one. A derived leg must
         # never be *less* deterministic than what it is seeded from.
-        seeds = [mid for mid, _ in sorted(
-            seed_scores.items(), key=lambda pair: (-pair[1], pair[0]))]
+        seeds = [mid for mid, _ in sorted(seed_scores.items(), key=lambda pair: (-pair[1], pair[0]))]
         budget = store.cfg.graph_expand_budget or max(4 * k, 256)
         graph_ids = store.graph_ranking(
-            seeds[:20], kind=kind, agent_id=agent_id, tenant=tenant,
-            depth=max_hops, budget=budget, as_of=as_of)
+            seeds[:20], kind=kind, agent_id=agent_id, tenant=tenant, depth=max_hops, budget=budget, as_of=as_of
+        )
         # Provenance for the unified surface: which rows the graph leg added.
         # Store-side attribute so query() can annotate without a second run.
         try:
@@ -212,9 +222,11 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     # in graph_ids the accumulated float is bit-identical, because rrf()
     # accumulates in list order and the first two lists are unchanged.
     if graph_ids:
-        fused = rrf([dense_ids, sparse_ids, graph_ids], k=store.cfg.rrf_k,
-                    weights=[store.cfg.dense_weight, store.cfg.sparse_weight,
-                             store.cfg.graph_weight])
+        fused = rrf(
+            [dense_ids, sparse_ids, graph_ids],
+            k=store.cfg.rrf_k,
+            weights=[store.cfg.dense_weight, store.cfg.sparse_weight, store.cfg.graph_weight],
+        )
     else:
         fused = seed_scores
     scored = sorted(fused.items(), key=lambda pair: -pair[1])
@@ -224,18 +236,20 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         top_ids = [mid for mid, _ in scored]
         batch_size = min(500, store.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - 4)
         for start in range(0, len(top_ids), max(1, batch_size)):
-            part = top_ids[start:start + max(1, batch_size)]
+            part = top_ids[start : start + max(1, batch_size)]
             placeholders = ",".join("?" * len(part))
-            fused_rows.extend(store.conn.execute(
-                f"SELECT * FROM memories WHERE id IN ({placeholders}) "
-                f"AND {_SELECTIVE} AND tenant_id = ? "
-                f"AND (? IS NULL OR kind = ?) "
-                "AND (? IS NULL OR agent_id = ?) "
-                "AND (? IS NULL OR created_ms <= ?)",
-                [*part, tenant, kind, kind, agent_id, agent_id, as_of, as_of],
-            ).fetchall())
+            fused_rows.extend(
+                store.conn.execute(
+                    f"SELECT * FROM memories WHERE id IN ({placeholders}) "
+                    f"AND {_SELECTIVE} AND tenant_id = ? "
+                    f"AND (? IS NULL OR kind = ?) "
+                    "AND (? IS NULL OR agent_id = ?) "
+                    "AND (? IS NULL OR created_ms <= ?)",
+                    [*part, tenant, kind, kind, agent_id, agent_id, as_of, as_of],
+                ).fetchall()
+            )
         fused_rows.sort(key=lambda row: (-fused[row["id"]], row["id"]))
-        fused_rows = fused_rows[:max(k * 4, k)]
+        fused_rows = fused_rows[: max(k * 4, k)]
 
     now_ms = int(store.now_fn() * 1000)
     half_life_ms = max(store.cfg.half_life_hours, 0.001) * 3600_000
@@ -259,21 +273,22 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
             recency_weight=rec_w,
             freq_weight=freq_w,
         )
-        temporal = temporal_term(now_ms - row["created_ms"], half_life_ms,
-                                   temp_w, present_tense=present_tense)
-        results.append({
-            "id": row["id"],
-            "kind": row["kind"],
-            "content": row["content"],
-            "metadata": json.loads(row["metadata"]),
-            "created_at": _iso(row["created_ms"]),
-            "access_count": row["access_count"],
-            "rrf": round(fused[row["id"]], 6),
-            "recency": round(recency, 6),
-            "frequency": round(freq, 6),
-            "temporal": round(temporal, 6),
-            "score": round(score + temporal, 6),
-        })
+        temporal = temporal_term(now_ms - row["created_ms"], half_life_ms, temp_w, present_tense=present_tense)
+        results.append(
+            {
+                "id": row["id"],
+                "kind": row["kind"],
+                "content": row["content"],
+                "metadata": json.loads(row["metadata"]),
+                "created_at": _iso(row["created_ms"]),
+                "access_count": row["access_count"],
+                "rrf": round(fused[row["id"]], 6),
+                "recency": round(recency, 6),
+                "frequency": round(freq, 6),
+                "temporal": round(temporal, 6),
+                "score": round(score + temporal, 6),
+            }
+        )
 
     # live procedural skills fire on regex triggers regardless of vector/FTS
     # rank. Two-phase (PERF-03): match on (id, trigger_patterns) only, then
@@ -326,8 +341,7 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     if missing:
         placeholders = ",".join("?" * len(missing))
         extra_rows = store.conn.execute(
-            f"SELECT * FROM memories WHERE id IN ({placeholders}) "
-            f"AND {_SELECTIVE} AND tenant_id = ?",
+            f"SELECT * FROM memories WHERE id IN ({placeholders}) AND {_SELECTIVE} AND tenant_id = ?",
             [*sorted(missing), tenant],
         ).fetchall()
         for row in extra_rows:
@@ -339,29 +353,28 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
                 recency_weight=rec_w,
                 freq_weight=freq_w,
             )
-            temporal = temporal_term(now_ms - row["created_ms"], half_life_ms,
-                                       temp_w, present_tense=present_tense)
-            results.append({
-                "id": row["id"],
-                "kind": row["kind"],
-                "content": row["content"],
-                "metadata": {**_as_mapping(row["metadata"]), "skill_trigger": True},
-                "created_at": _iso(row["created_ms"]),
-                "access_count": row["access_count"],
-                "rrf": round(0.0, 6),
-                "recency": round(recency, 6),
-                "frequency": round(freq, 6),
-                "temporal": round(temporal, 6),
-                "score": round(score + temporal, 6),
-            })
+            temporal = temporal_term(now_ms - row["created_ms"], half_life_ms, temp_w, present_tense=present_tense)
+            results.append(
+                {
+                    "id": row["id"],
+                    "kind": row["kind"],
+                    "content": row["content"],
+                    "metadata": {**_as_mapping(row["metadata"]), "skill_trigger": True},
+                    "created_at": _iso(row["created_ms"]),
+                    "access_count": row["access_count"],
+                    "rrf": round(0.0, 6),
+                    "recency": round(recency, 6),
+                    "frequency": round(freq, 6),
+                    "temporal": round(temporal, 6),
+                    "score": round(score + temporal, 6),
+                }
+            )
             seen.add(row["id"])
     for item in results:
-        if item["id"] in triggered and not (isinstance(item["metadata"], dict)
-                                             and "skill_trigger" in item["metadata"]):
+        if item["id"] in triggered and not (isinstance(item["metadata"], dict) and "skill_trigger" in item["metadata"]):
             # A non-object metadata is coerced here rather than skipped: the tag
             # is what makes the row reachable through skill recall.
-            item["metadata"] = {**_as_mapping(item["metadata"]),
-                                "skill_trigger": True}
+            item["metadata"] = {**_as_mapping(item["metadata"]), "skill_trigger": True}
 
     if reranker is not None:
         from .rerank import apply_reranker
@@ -375,16 +388,22 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     if final_ids and not read_only:
         ph = ",".join("?" * len(final_ids))
         store.conn.execute(
-            f"UPDATE memories SET access_count = access_count + 1, "
-            f"last_accessed_ms = ? WHERE id IN ({ph})",
+            f"UPDATE memories SET access_count = access_count + 1, last_accessed_ms = ? WHERE id IN ({ph})",
             [now_ms, *final_ids],
         )
     # PERF-04: the access bump and the query-log row share one commit (and
     # recall no longer commits at all when it neither bumps nor logs)
     if log_query and not read_only:
-        _record_query(store, "recall", query, len(results),
-                      round((time.perf_counter() - t0) * 1000, 2), agent_id,
-                      tenant=tenant, commit=False)
+        _record_query(
+            store,
+            "recall",
+            query,
+            len(results),
+            round((time.perf_counter() - t0) * 1000, 2),
+            agent_id,
+            tenant=tenant,
+            commit=False,
+        )
     if (final_ids and not read_only) or (log_query and not read_only):
         try:
             store.conn.commit()
