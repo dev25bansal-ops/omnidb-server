@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Iterator
 from .config import Config
 from .db import SCHEMA_VERSION, get_meta, set_meta
 from .embeddings import Embedder
+from .entities import extract_entities
 from .tenancy import DEFAULT_TENANT, index_name, validate_tenant_id
 from .validation import validate_content, validate_trigger_patterns
 
@@ -621,6 +622,16 @@ class MemoryStore:
                 raise StoreError(str(exc), E_CONSTRAINT) from exc
             kinds.append(kind)
             contents.append(content)
+            # Entity extraction (entities.py): fill metadata["entities"] from
+            # the content unless the caller supplied their own or the config
+            # disables it. Pure/offline; a caller-supplied value always wins
+            # (their taxonomy beats our heuristic).
+            meta = item.get("metadata") or {}
+            if self.cfg.extract_entities and "entities" not in meta:
+                found = extract_entities(content)
+                if found:
+                    meta = {**meta, "entities": found}
+            item = {**item, "metadata": meta}
             try:
                 metadatas.append(json.dumps(item.get("metadata") or {}))
             except TypeError as exc:
@@ -1019,7 +1030,9 @@ class MemoryStore:
           graph_from        a memory id to start traversing from, instead of
                             seeding from the fused text ranking
           kind / agent_id   relational filters (the existing vocabulary)
-          filter_metadata   exact metadata equality, JSON-object only
+          filter_metadata   exact metadata equality; a scalar value
+                            matches by membership against a list-valued
+                            key (e.g. {"entities": "Ada Lovelace"})
           min_score         post-filter on the final score
           as_of             temporal fence (epoch ms): only rows with
                             created_ms <= as_of are visible, on every leg
@@ -1145,10 +1158,21 @@ class MemoryStore:
         or a number (recall._as_mapping exists for exactly this reason). A key
         filter is only meaningful for object metadata; everything else does not
         match, and must not raise.
+
+        List-valued keys (the auto-extracted `entities` list is the shipped
+        example) match by membership: a scalar filter value matches when it is
+        an element of the list, so `filter_metadata={"entities": "Ada
+        Lovelace"}` finds every memory tagged with that entity. A list filter
+        value keeps exact-equality semantics against the whole list. This only
+        ever ADDS matches relative to pure equality -- previously a scalar
+        filter could never match a list-valued key at all.
         """
         if not isinstance(metadata, dict):
             return False
-        return metadata.get(key) == value
+        actual = metadata.get(key)
+        if isinstance(actual, list) and not isinstance(value, list):
+            return value in actual
+        return actual == value
 
     def _graph_only_query(self, graph_from: int, *, k: int, kind: str | None,
                           agent_id: str | None, tenant: str,

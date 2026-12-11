@@ -22,7 +22,7 @@ impact-per-effort. Check items off as they land; note the commit.
       `query({as_of})` filtering on created_ms / validity window
 - [x] Session briefing command (`briefing`): top recent memories by kind
       for an agent waking up cold — CLI + MCP tool
-- [ ] Entity extraction on remember (Mem0): surface named entities into
+- [x] Entity extraction on remember (Mem0): surface named entities into
       metadata so recall can match on them; offline-safe default
 - [ ] Export/import between backends parity note (already indexed)
 
@@ -62,3 +62,10 @@ impact-per-effort. Check items off as they land; note the commit.
   per SEC-A3-10), MCP `briefing` tool (12th tool; surface test updated), CLI
   `briefing` (read-only path). 7 new tests in tests/test_briefing.py; full
   suite 865 passed.
+- 2026-12-11 — P1 entity extraction (loop tick 4): offline, deterministic
+  `entities.py` (URLs > camelCase > proper-noun spans; case-insensitive
+  dedupe, cap 32) attached by `remember_many` as `metadata["entities"]`
+  (caller-supplied wins; `extract_entities=False` / `OMNIDB_EXTRACT_ENTITIES`
+  disables). `filter_metadata` gained membership semantics for list-valued
+  keys so `{"entities": "<name>"}` actually matches. 9 new tests; full suite
+  874 passed.

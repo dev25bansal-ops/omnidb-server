@@ -179,6 +179,13 @@ class Config:
     # Pop cap. 0 derives it from k. Flat in graph size by construction, which
     # is what makes the leg affordable where whole-graph PPR was not.
     graph_expand_budget: int = 0
+    # Offline entity extraction on remember (entities.py): surface proper
+    # nouns / camelCase identifiers / URLs into metadata["entities"] with no
+    # model, no network, no token cost -- the Mem0 entity-linking primitive
+    # at zero marginal cost. Caller-supplied `entities` always win;
+    # extract_entities=False disables it (metadata untouched, matching the
+    # pre-feature behaviour).
+    extract_entities: bool = True
     k_fetch: int = 50
     max_search_rows: int = 500
     persist_every_ops: int = 64
