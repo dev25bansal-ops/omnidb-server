@@ -341,7 +341,7 @@ class MemoryStore:
         # now_fn() is wall time and is also used by scoring.
         self._last_persist_mono = time.monotonic()
         self._last_flush_s = 0.0  # PERF-01: scales the time-trigger interval
-        self._query_log_enabled = bool(cfg.query_log)
+        self._query_log_enabled = bool(cfg.query_log) and not read_only
         self._query_inserts = 0
         # AUDIT-I01: ids whose committed content may not match the indexed
         # vector (crash between the DB commit and the sidecar persist).
@@ -540,7 +540,7 @@ class MemoryStore:
         set_meta(self.conn, "index_dirty", "1")
 
     def _persist_index(self) -> None:
-        if self._read_only:
+        if self._read_only or getattr(self, "_closed", False):
             return
         self.index.persist()
         set_meta(self.conn, "index_dirty", "0")
@@ -596,6 +596,8 @@ class MemoryStore:
 
     def checkpoint(self) -> None:
         """PASSIVE WAL checkpoint; tolerated when a concurrent reader blocks it."""
+        if getattr(self, "_closed", False):
+            return
         with self._op_lock:
             try:
                 self.conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
@@ -1178,7 +1180,8 @@ class MemoryStore:
             effective_query = str(text or semantic or "").strip()
             results = run_recall(self, effective_query, k, kind, None, agent_id,
                                  None, log_query=self._query_log_enabled,
-                                 tenant=tenant, max_hops=max_hops, as_of=as_of)
+                                 tenant=tenant, max_hops=max_hops, as_of=as_of,
+                                 read_only=self._read_only)
             # Graph participation: run_recall already fused the graph leg when
             # graph_weight > 0. If the caller asked for graph reachability via
             # the spec, we additionally ANNOTATE which rows came via graph.
@@ -1291,7 +1294,7 @@ class MemoryStore:
         from .recall import run_recall
         return run_recall(self, query, k, kind, k_fetch, agent_id, reranker,
                           log_query=self._query_log_enabled, tenant=tenant,
-                          as_of=as_of)
+                          as_of=as_of, read_only=self._read_only)
 
     @_serialized
     def search(self, sql: str, tenant: str = "default", *,

@@ -77,7 +77,7 @@ def _as_mapping(value) -> dict:
 def run_recall(store, query: str, k: int, kind, k_fetch,
                agent_id, reranker, log_query: bool = False,
                tenant: str = "default", max_hops: int = 2,
-               as_of: int | None = None) -> list[dict]:
+               as_of: int | None = None, read_only: bool = False) -> list[dict]:
     """AUDIT-I08: all legs select live rows of the requested kind/scope.
 
     None means no kind/scope restriction; an empty agent_id is a supplied
@@ -366,7 +366,7 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     results = results[:k]
 
     final_ids = [r["id"] for r in results]
-    if final_ids:
+    if final_ids and not read_only:
         ph = ",".join("?" * len(final_ids))
         store.conn.execute(
             f"UPDATE memories SET access_count = access_count + 1, "
@@ -375,11 +375,11 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
         )
     # PERF-04: the access bump and the query-log row share one commit (and
     # recall no longer commits at all when it neither bumps nor logs)
-    if log_query:
+    if log_query and not read_only:
         _record_query(store, "recall", query, len(results),
                       round((time.perf_counter() - t0) * 1000, 2), agent_id,
                       tenant=tenant, commit=False)
-    if final_ids or log_query:
+    if (final_ids and not read_only) or (log_query and not read_only):
         try:
             store.conn.commit()
         except sqlite3.Error as exc:
