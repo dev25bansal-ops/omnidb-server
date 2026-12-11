@@ -1,0 +1,54 @@
+# OmniDB vs Tier 1 / Tier 2 — improvement backlog
+
+Derived from COMPETITIVE_LANDSCAPE.md (2026-12-11). Each item is sized so
+one 5-minute loop tick can ship it (or start it). Ordered by
+impact-per-effort. Check items off as they land; note the commit.
+
+## P0 — discoverability (why Tier-2 projects with 10–260★ win today)
+
+- [x] Repo description + topics on GitHub (description was empty, topics [])
+- [x] Fix placeholder Documentation URL in pyproject.toml
+      (`github.com/yourname/omnidb-server` → real repo)
+- [x] README: comparison table vs Mem0/Zep/memory-graph/Mnemosyne
+      (one screen, honest, with sources) — the landscape doc distilled
+- [ ] README: MCP Registry / awesome-mcp listings (submit PRs)
+- [ ] Add `server.json` for the MCP Registry if the schema is public
+
+## P1 — Tier-2 feature parity gaps
+
+- [ ] Typed edge labels beyond strings? (memory-graph: SOLVES/CAUSES/…)
+      — OmniDB already stores labels; add named presets + docs, not schema
+- [ ] Temporal/as-of queries (memory-graph, Zep): `related(as_of=ms)`,
+      `query({as_of})` filtering on created_ms / validity window
+- [ ] Session briefing command (`briefing`): top recent memories by kind
+      for an agent waking up cold — CLI + MCP tool
+- [ ] Entity extraction on remember (Mem0): surface named entities into
+      metadata so recall can match on them; offline-safe default
+- [ ] Export/import between backends parity note (already indexed)
+
+## P2 — Tier-1 differentiators worth stealing
+
+- [ ] Mem0-style ADD-only extraction mode in consolidation (append facts,
+      never delete) — already the design intent; document + test the contract
+- [ ] Temporal reasoning in recall scoring: boost rows whose metadata
+      timestamps are "current" for present-tense queries (needs a signal)
+- [ ] Dashboard-free ops: `doctor` already exists; add `omnidb-server
+      briefing` + richer `stats` (P1 covers briefing)
+- [ ] Hosted-mode hardening: rate limiting + request-size caps on
+      serve-http (check current state first — may already exist)
+
+## P3 — scale/eval credibility
+
+- [ ] Publish LoCoMo/LongMemEval numbers via the bench harness
+      (honest protocol; even modest numbers beat absence)
+- [ ] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
+      (bench/baseline.py extension)
+- [ ] PyPI publish checklist (0.1.3 is installable per README claim;
+      verify the wheel actually exists upstream)
+
+## Done log
+
+- 2026-12-11 — P0 discoverability batch (loop tick 1): GitHub description +
+  homepage + 10 topics set live; pyproject URLs fixed (real owner, +
+  Repository/Issues); README gained the "How it compares" table linking
+  COMPETITIVE_LANDSCAPE.md. Committed with this log update.

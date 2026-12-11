@@ -44,9 +44,10 @@ dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "hypothesis>=6.100", "mypy==1.
 omnidb-server = "omnidb_server.cli:main"
 
 [project.urls]
-Homepage = "https://pypi.org/project/omnidb-server/"
-# placeholder until the repo lands under its final owner; resolves to the README
-Documentation = "https://github.com/yourname/omnidb-server#readme"
+Homepage = "https://github.com/dev25bansal-ops/omnidb-server"
+Documentation = "https://github.com/dev25bansal-ops/omnidb-server#readme"
+Repository = "https://github.com/dev25bansal-ops/omnidb-server"
+Issues = "https://github.com/dev25bansal-ops/omnidb-server/issues"
 
 [tool.setuptools.packages.find]
 # DEBT-02: the wheel ships only the package — tests/docs/bench/scripts stay

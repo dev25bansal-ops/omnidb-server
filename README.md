@@ -16,6 +16,25 @@ research + adversarial review (see `../OmniDB Vault/`): an MCP memory/retrieval 
   decay religion (weights are config). Consolidation distills episodic → semantic via a configurable LLM,
   with an offline stub when none is set.
 
+## How it compares
+
+| | OmniDB | Mem0 | Zep/Graphiti | Qdrant/Chroma | memory-graph | Mnemosyne |
+|---|---|---|---|---|---|---|
+| Form | pip package, stdio MCP | hosted platform + SDK | library + graph DB | vector DB server | Bun CLI + FalkorDB-Lite | Python MCP server |
+| Fuses dense+lexical+graph in one ranked call | yes (`query`, `sources` provenance) | yes (hosted) | yes (hybrid search) | dense+sparse only | graph-first | yes |
+| Per-tenant isolation in storage | yes (FTS tables, sidecars, fenced joins) | hosted feature | deployer's job | collections/payload filter | shared DB by default | one file per scope |
+| Crash recovery from rows | yes (reconciliation-on-open) | managed | manual | manual | undocumented | undocumented |
+| LLM cost per memory | none (offline default) | per extraction call | per extraction call | none (store only) | none/minimal | none (offline default) |
+| Ops to run | none (`pip install`) | account + keys | DB + LLM + app code | Docker/cloud | Bun + binary | `pip install` |
+| Published quality gates | 852 tests, ≥80% branch cov, 38-mutant gate, 660-contrast held-out study | hosted benchmarks (platform ≠ OSS SDK) | reference servers only | vendor benchmarks | none public | none public |
+| Scale ceiling | one agent session locally | managed, large | DB-dependent | massive/distributed | local | local |
+
+Honest limits: OmniDB stores and retrieves rows — it does not do LLM
+extraction or temporal reasoning the way Mem0/Zep do, it is not a
+distributed vector store, and it has no dashboard or vendor SLA. Pick it
+when you want local-first, tenant-safe, gate-verified memory with no
+server to run. Full landscape: [`COMPETITIVE_LANDSCAPE.md`](COMPETITIVE_LANDSCAPE.md).
+
 ## 10-second test
 
 ```bash
