@@ -1,0 +1,60 @@
+{
+  "host": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel / python 3.14.4 / numpy 2.5.4",
+  "ef_or_expansion": 128,
+  "rows": [
+    {
+      "dim": 384,
+      "n": 100000,
+      "arm": "hnswlib",
+      "build_s": 4.79,
+      "recall@10": 0.378,
+      "p50_ms": 0.519,
+      "p95_ms": 1.032
+    },
+    {
+      "dim": 384,
+      "n": 100000,
+      "arm": "usearch",
+      "build_s": 10.38,
+      "recall@10": 0.32,
+      "p50_ms": 1.124,
+      "p95_ms": 1.791
+    },
+    {
+      "dim": 384,
+      "n": 100000,
+      "arm": "sqlite-vec (exact scan)",
+      "build_s": 2.1,
+      "recall@10": 1.0,
+      "p50_ms": 25.849,
+      "p95_ms": 29.133
+    },
+    {
+      "dim": 768,
+      "n": 100000,
+      "arm": "hnswlib",
+      "build_s": 11.45,
+      "recall@10": 0.285,
+      "p50_ms": 0.907,
+      "p95_ms": 1.257
+    },
+    {
+      "dim": 768,
+      "n": 100000,
+      "arm": "usearch",
+      "build_s": 25.73,
+      "recall@10": 0.242,
+      "p50_ms": 1.547,
+      "p95_ms": 2.577
+    },
+    {
+      "dim": 768,
+      "n": 100000,
+      "arm": "sqlite-vec (exact scan)",
+      "build_s": 4.93,
+      "recall@10": 1.0,
+      "p50_ms": 71.993,
+      "p95_ms": 82.674
+    }
+  ]
+}

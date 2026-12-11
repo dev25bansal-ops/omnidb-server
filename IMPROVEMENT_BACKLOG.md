@@ -49,8 +49,11 @@ impact-per-effort. Check items off as they land; note the commit.
       hashing-embedder floor recorded, fastembed follow-up remains below
 - [ ] LongMemEval retrieval numbers (evidence-session hit rates; QA accuracy
       needs a reader LLM and is out of scope for the harness)
-- [ ] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
-      (bench/baseline.py extension)
+- [x] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
+      (bench/baseline.py extension) — bench/ann_refresh.py @100k×{384,768}:
+      usearch trails hnswlib on recall and latency at matched settings;
+      sqlite-vec exact scan costs 26–72ms/query (50–80x hnswlib p50).
+      Verdict: stay on hnswlib; no backend switch warranted.
 - [x] PyPI publish checklist (0.1.3 in repo; upstream verified 2026-12-11 =
       0.1.2) — docs/pypi-release-checklist.md: clean build + twine check +
       wheel inspection (entry point, URLs, mcp-name token) + clean-venv
@@ -139,3 +142,9 @@ impact-per-effort. Check items off as they land; note the commit.
   clean-venv install + CLI smoke OK. Checklist in
   docs/pypi-release-checklist.md; maintainer upload + mcp-publisher publish
   remain (need maintainer credentials/GitHub login).
+- 2026-12-11 — P3 ANN landscape refresh (loop tick 14): bench/ann_refresh.py
+  measures hnswlib (shipped) vs usearch.index vs sqlite-vec vec0 at
+  100k×{384,768} on baseline.py's dataset/truth. USearch: recall@10
+  0.320/0.242 vs hnswlib 0.378/0.285, ~2x slower p50 and build. sqlite-vec:
+  exact (1.000) at 25.8/72.0ms p50 -- 50-80x hnswlib. Verdict recorded in
+  bench/ann-refresh-results.md: stay on hnswlib. Full suite 930 passed.
