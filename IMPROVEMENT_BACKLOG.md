@@ -434,3 +434,10 @@ impact-per-effort. Check items off as they land; note the commit.
   reembed∥recall, consolidate∥writes, hnsw persist∥close). Held:
   `f3b1fa4`, `4e0bdb3`, `b7624b3`, `de8712d` — push when CI 48898367847
   completes green (monitor `bg4b6n117`).
+- [x] **Tick 50 (2026-12-12) — quiet tick.** Both agents mid-task
+  (serve-http: process-concurrency probes, added `4388181` ruff-format
+  commit; import: round 14). CI 48898367847 on `755f046` still in flight
+  (one stale `queued` API read; run record itself shows in_progress,
+  updated 23:38Z). Held batch grows: `f3b1fa4`, `4e0bdb3`, `b7624b3`,
+  `de8712d`, `36d0db9`, `4388181` (+ this entry) — push when the run
+  completes green.
