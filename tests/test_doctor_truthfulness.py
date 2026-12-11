@@ -335,3 +335,96 @@ def test_doctor_index_kind_is_unset_before_vec_kind_and_named_after(tmp_path):
     report = doctor.run_doctor(str(tmp_path))
     assert report["checks"]["index"]["ok"] is True
     assert "kind=hnsw" in report["checks"]["index"]["detail"]
+
+
+def _fresh_home_with_meta(tmp_path: Path, markers: dict[str, str]) -> Path:
+    conn = dbmod.connect(tmp_path)
+    conn.close()
+    for key, value in markers.items():
+        _set_meta(tmp_path, key, value)
+    return tmp_path
+
+
+def test_doctor_healed_recovery_flags_read_clean(tmp_path):
+    """Negative branch of the flag checks: ``"0"`` is the healed value the
+    open path writes back (store.py clears index_dirty/compaction_due to
+    ``"0"``, it does not delete the keys), and a present-but-healed marker
+    must not be reported as pending work. This pins the ``== "1"`` guards
+    against a truthiness regression."""
+    _fresh_home_with_meta(tmp_path, {
+        "index_dirty": "0",
+        "compaction_due": "0",
+        "pending_reembed": "[]",
+    })
+
+    report = doctor.run_doctor(str(tmp_path))
+    recovery = report["checks"]["recovery"]
+
+    assert report["ok"] is True
+    assert recovery["ok"] is True
+    assert "clean" in recovery["detail"]
+    for marker in ("index_dirty", "compaction_due", "pending_reembed"):
+        assert marker not in recovery["detail"]
+
+
+def test_doctor_single_recovery_marker_names_only_itself(tmp_path):
+    """Each pending marker on its own: the detail names that marker (with
+    its gloss), does not leak the others, and carries the reconcile suffix.
+    The joint test above cannot catch a copy-paste swap between the
+    ``pending.append`` lines; isolation can."""
+    cases = [
+        ({"index_dirty": "1"}, "index_dirty (sidecar lagging rows)"),
+        ({"reembed_pending": '{"embedder": "other", "dim": 8}'},
+         "reembed_pending (interrupted embedder migration)"),
+        ({"compaction_due": "1"}, "compaction_due (scheduled index rebuild)"),
+    ]
+    all_markers = ("index_dirty", "pending_reembed", "reembed_pending",
+                   "compaction_due")
+    for markers, expected in cases:
+        home = _fresh_home_with_meta(tmp_path / expected.split()[0], markers)
+        report = doctor.run_doctor(str(home))
+        recovery = report["checks"]["recovery"]
+
+        assert report["ok"] is True
+        assert recovery["ok"] is True
+        assert expected in recovery["detail"]
+        assert "next open reconciles from rows" in recovery["detail"]
+        present = expected.split()[0]
+        for marker in all_markers:
+            if marker != present:
+                assert marker not in recovery["detail"]
+
+
+def test_doctor_empty_reembed_pending_value_still_counts_as_pending(tmp_path):
+    """``reembed_pending`` is a presence marker (``is not None``), unlike the
+    ``== "1"`` flags: even an empty-string value means an interrupted
+    migration is recorded. Pins the asymmetry so it is not "fixed" into a
+    truthiness check that would silently drop a pending re-embed."""
+    _fresh_home_with_meta(tmp_path, {"reembed_pending": ""})
+
+    report = doctor.run_doctor(str(tmp_path))
+    recovery = report["checks"]["recovery"]
+
+    assert report["ok"] is True
+    assert recovery["ok"] is True
+    assert "reembed_pending (interrupted embedder migration)" in recovery["detail"]
+
+
+def test_doctor_index_kind_reports_brute_from_meta(tmp_path):
+    _fresh_home_with_meta(tmp_path, {"vec_kind": "brute"})
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    assert report["checks"]["index"]["ok"] is True
+    assert "kind=brute" in report["checks"]["index"]["detail"]
+
+
+def test_doctor_index_kind_empty_value_reads_as_unset(tmp_path):
+    """The ``kind or 'unset'`` fallback: a present-but-empty ``vec_kind``
+    must read as unset, not render ``kind= (from meta)``."""
+    _fresh_home_with_meta(tmp_path, {"vec_kind": ""})
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    assert report["checks"]["index"]["ok"] is True
+    assert "kind=unset" in report["checks"]["index"]["detail"]
