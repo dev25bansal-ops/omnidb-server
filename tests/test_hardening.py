@@ -1,4 +1,6 @@
 
+import threading
+
 import pytest
 from conftest import make_index, make_store
 
@@ -840,3 +842,167 @@ def test_connect_empty_db_file_initializes(tmp_path):
         assert version == SCHEMA_VERSION
     finally:
         conn.close()
+
+
+# --- concurrency: one store, many threads ---------------------------------------
+#
+# The MCP server executes tool bodies concurrently on anyio worker threads
+# against one shared connection (BUG-02); @_serialized is the contract that
+# makes every public method atomic. These tests are barrier-synchronized
+# (no sleeps) and join with timeouts so a deadlock fails fast instead of
+# hanging the suite.
+
+
+def _run_concurrently(workers, timeout=30):
+    """Start all workers together, join with a deadline, return their errors.
+
+    Workers are callables returning None; any exception they raise is
+    collected as (type_name, message) instead of propagating, so one bad
+    thread cannot mask the others.
+    """
+    barrier = threading.Barrier(len(workers) + 1)
+    errors: list[tuple[str, str]] = []
+
+    def wrap(fn):
+        def run():
+            try:
+                barrier.wait(timeout=10)
+                fn()
+            except BaseException as exc:  # noqa: BLE001 - collected for assertions
+                errors.append((type(exc).__name__, str(exc)[:160]))
+        return run
+
+    threads = [threading.Thread(target=wrap(w)) for w in workers]
+    for t in threads:
+        t.start()
+    barrier.wait(timeout=10)
+    for t in threads:
+        t.join(timeout)
+    assert not any(t.is_alive() for t in threads), "deadlock: worker hung"
+    return errors
+
+
+def test_concurrent_remember_no_lost_writes(tmp_path):
+    shock = make_store(tmp_path / "h")
+
+    def writer(n):
+        for i in range(25):
+            shock.remember(f"writer {n} row {i} alpha")
+
+    errors = _run_concurrently([lambda n=n: writer(n) for n in range(4)])
+    assert errors == []
+    assert shock.stats()["live"] == 100
+    ids = {r[0] for r in shock.conn.execute("SELECT id FROM memories")}
+    assert len(ids) == 100  # distinct ids, no overwrite collisions
+    shock.close()
+
+
+def test_concurrent_mixed_operations_no_errors(tmp_path):
+    shock = make_store(tmp_path / "h")
+    seeds = [shock.remember(f"seed {i}")["id"] for i in range(10)]
+
+    def work(n):
+        for i in range(15):
+            shock.remember(f"mixed {n} {i}")
+            assert shock.recall("mixed", k=3)
+            assert shock.get(seeds[n % len(seeds)]) is not None
+            if i % 5 == 0:
+                shock.link(seeds[0], seeds[1])
+            shock.checkpoint()
+            shock.flush()
+
+    errors = _run_concurrently([lambda n=n: work(n) for n in range(4)])
+    assert errors == []
+    assert shock.stats()["live"] == 10 + 4 * 15
+    shock.close()
+
+
+def test_concurrent_checkpoint_and_recall(tmp_path):
+    shock = make_store(tmp_path / "h")
+    for i in range(20):
+        shock.remember(f"checkpoint probe {i}")
+
+    def reader():
+        for _ in range(20):
+            assert shock.recall("checkpoint probe", k=5)
+
+    def checkpointer():
+        for _ in range(20):
+            shock.checkpoint()
+            shock.flush()
+            shock.maintenance_tick()
+
+    errors = _run_concurrently([reader, reader, checkpointer, checkpointer])
+    assert errors == []
+    shock.close()
+
+    reopened = make_store(tmp_path / "h")
+    assert reopened.stats()["live"] == 20
+    reopened.close()
+
+
+def test_concurrent_supersede_and_forget_exactly_one_wins(tmp_path):
+    """Racing supersede(old,new) against forget(old): serialization makes
+    exactly one succeed; the loser gets a typed StoreError, and the row
+    ends in exactly one terminal state (superseded xor deleted)."""
+    shock = make_store(tmp_path / "h")
+    old = shock.remember("race old")["id"]
+    new = shock.remember("race new")["id"]
+    outcomes: dict[str, object] = {}
+
+    def attempt(label, fn):
+        def run():
+            try:
+                outcomes[label] = ("ok", fn())
+            except StoreError as exc:
+                outcomes[label] = ("error", exc.code)
+        return run
+
+    errors = _run_concurrently([
+        attempt("supersede", lambda: shock.supersede(old, new)),
+        attempt("forget", lambda: shock.forget(old)),
+    ])
+    assert errors == []
+    assert sorted(v[0] for v in outcomes.values()) == ["error", "ok"]
+    row = shock.get(old)
+    deleted = row["deleted_ms"] is not None
+    superseded = row["superseded_by"] is not None
+    assert deleted != superseded  # exactly one terminal state, never both
+    shock.close()
+
+
+def test_close_is_idempotent_and_racing_close_is_typed(tmp_path):
+    """close() twice -- sequentially or from racing threads -- must not
+    leak raw sqlite3.ProgrammingError ('Cannot operate on a closed
+    database') from the second flush/checkpoint.
+
+    Pre-fix, the loser threads raised ProgrammingError out of flush()
+    inside close(); after the winner closed the connection, every
+    subsequent statement failed raw sqlite3 errors. close() is now
+    exactly-once: later calls are no-ops, and the store stays reopenable.
+    """
+    shock = make_store(tmp_path / "h")
+    shock.remember("before close")
+
+    errors = _run_concurrently([shock.close, shock.close, shock.close])
+    assert errors == []
+    shock.close()  # sequential second close is also a no-op
+
+    reopened = make_store(tmp_path / "h")
+    assert reopened.stats()["live"] == 1
+    reopened.close()
+
+
+def test_operations_after_close_fail_typed_not_raw_sqlite(tmp_path):
+    """A write racing past close must fail with the store taxonomy
+    (StoreError), never a raw sqlite3.ProgrammingError."""
+    shock = make_store(tmp_path / "h")
+    shock.remember("before close")
+    shock.close()
+
+    with pytest.raises(StoreError):
+        shock.remember("after close")
+    with pytest.raises(StoreError):
+        shock.get(1)
+    with pytest.raises(StoreError):
+        shock.recall("before close")
