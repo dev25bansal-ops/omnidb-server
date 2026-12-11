@@ -28,7 +28,7 @@ research + adversarial review (see `../OmniDB Vault/`): an MCP memory/retrieval 
 | Crash recovery from rows | yes (reconciliation-on-open) | managed | manual | manual | undocumented | undocumented |
 | LLM cost per memory | none (offline default) | per extraction call | per extraction call | none (store only) | none/minimal | none (offline default) |
 | Ops to run | none (`pip install`) | account + keys | DB + LLM + app code | Docker/cloud | Bun + binary | `pip install` |
-| Published quality gates | 852 tests, ≥80% branch cov, 38-mutant gate, 660-contrast held-out study | hosted benchmarks (platform ≠ OSS SDK) | reference servers only | vendor benchmarks | none public | none public |
+| Published quality gates | 948 tests, ≥80% branch cov, 38-mutant gate, 660-contrast held-out study, LoCoMo + LongMemEval retrieval smokes | hosted benchmarks (platform ≠ OSS SDK) | reference servers only | vendor benchmarks | none public | none public |
 | Scale ceiling | one agent session locally | managed, large | DB-dependent | massive/distributed | local | local |
 
 Honest limits: OmniDB stores and retrieves rows — it does not do LLM
@@ -187,6 +187,26 @@ at 100k the clustered-synthetic distribution is strongly pessimistic for graph A
 (tight clusters create hub structure), where quantized scoring + f32 rerank stays
 robust (0.90) but at full-scan cost (~120ms). Treat as a floor, not a forecast —
 re-run against your real corpus before drawing conclusions.
+
+### Memory-retrieval smokes (measured, not QA accuracy)
+
+Two retrieval-only harnesses rank labelled evidence with `store.recall` — no
+answer generation, no LLM judging — so the numbers below are retrieval quality,
+never benchmark QA accuracy:
+
+| Benchmark | Unit | Embedder | hit@10 | recall@10 | MRR | Source |
+|---|---|---|---:|---:|---:|---|
+| LongMemEval-S (470 questions) | evidence session | hashing (offline floor) | 0.7404 | 0.5794 | 0.3911 | [`bench/longmemeval-results.md`](bench/longmemeval-results.md) |
+| LongMemEval-S (470 questions) | evidence session | fastembed / bge-small | 0.9766 | 0.9592 | 0.8861 | same |
+| LoCoMo (1,531 questions) | evidence turn | hashing (offline floor) | 0.2129 | 0.1726 | 0.0601 | [`bench/locomo-results.md`](bench/locomo-results.md) |
+| LoCoMo (1,531 questions) | evidence turn | fastembed / bge-small | 0.3063 | 0.2517 | 0.0687 | same |
+
+The honest caveats travel with the numbers: turn-level LoCoMo is much harder
+than session-level LongMemEval, and under fastembed the largest LoCoMo slice
+(single-hop) regresses at small k (hit@5 0.0678→0.0428) — recorded in
+`bench/locomo-results.md` as a fusion-weighting observation rather than tuned
+away on the test set. Reproduce either run with `--progress-every` for stderr
+progress; every results JSON stamps the embedder actually used.
 
 ### Cross-encoder second-stage study
 

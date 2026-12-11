@@ -180,3 +180,10 @@ impact-per-effort. Check items off as they land; note the commit.
   deleted. Fastembed follow-ups for both benchmarks are now complete;
   remaining backlog items are maintainer-gated (PyPI upload, MCP Registry
   publish, awesome-mcp PRs).
+- 2026-12-11 — README measured-evidence surfacing (loop tick 19): the
+  published numbers now live where evaluators look. "How it compares" gates
+  cell updated to the current 948-test suite plus the LoCoMo/LongMemEval
+  retrieval smokes; Benchmarking gained a retrieval-smoke table (hashing
+  floor vs fastembed for both benchmarks, with per-file sources) labeled
+  retrieval-not-QA, caveats included. Every figure verified against the
+  committed results JSONs.
