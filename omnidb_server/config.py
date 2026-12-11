@@ -227,6 +227,16 @@ class Config:
     # PERF-05: prune the queries table down to this many newest rows
     # occasionally while logging; 0 disables pruning.
     query_retention_rows: int = 100_000
+    # serve-http hardening (http_guard.HttpGuard): request-size cap and
+    # token-bucket rate limits, per-tenant and per-client-IP (the IP bucket
+    # covers unauthenticated traffic, incl. the auth path itself). Defaults
+    # are generous -- a single MCP request is a few KB and agents rarely
+    # sustain even 10 req/s -- so local use never notices them; they exist
+    # for a network-exposed listener. 0 disables a rate limiter (never the
+    # body cap's existence; raise http_max_body_bytes instead).
+    http_max_body_bytes: int = 1_048_576
+    http_rate_per_minute: float = 600.0
+    http_ip_rate_per_minute: float = 120.0
 
     llm_base_url: str | None = None
     llm_model: str | None = None
@@ -368,6 +378,12 @@ def _validate_config(cfg: "Config") -> None:
         ("ef_search", cfg.ef_search >= 16, "must be >= 16"),
         ("max_content_chars", cfg.max_content_chars >= 1, "must be >= 1"),
         ("query_retention_rows", cfg.query_retention_rows >= 0, "must be >= 0"),
+        ("http_max_body_bytes", cfg.http_max_body_bytes >= 1,
+         "must be >= 1 (raise it rather than disabling the cap)"),
+        ("http_rate_per_minute", cfg.http_rate_per_minute >= 0,
+         "must be >= 0 (0 disables)"),
+        ("http_ip_rate_per_minute", cfg.http_ip_rate_per_minute >= 0,
+         "must be >= 0 (0 disables)"),
         ("consolidation_chunk_episodes", cfg.consolidation_chunk_episodes >= 1,
          "must be >= 1"),
         ("consolidation_min_confidence",

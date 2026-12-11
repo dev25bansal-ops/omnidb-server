@@ -39,7 +39,7 @@ impact-per-effort. Check items off as they land; note the commit.
       timestamps are "current" for present-tense queries (needs a signal)
 - [ ] Dashboard-free ops: `doctor` already exists; add `omnidb-server
       briefing` + richer `stats` (P1 covers briefing)
-- [ ] Hosted-mode hardening: rate limiting + request-size caps on
+- [x] Hosted-mode hardening: rate limiting + request-size caps on
       serve-http (check current state first — may already exist)
 
 ## P3 — scale/eval credibility
@@ -99,3 +99,12 @@ impact-per-effort. Check items off as they land; note the commit.
   alone, so a directly-written row is tagged from its first refresh.
   3 new contract tests (never-delete, provenance merge, contradiction
   coexistence); full suite 885 passed.
+- 2026-12-11 — P2 serve-http hardening (loop tick 9): audit found auth was
+  fail-closed but there was no rate limiting or body-size cap. Added
+  `http_guard.HttpGuard` (pure-ASGI): declared + streamed body cap → 413,
+  per-tenant token bucket (identity resolved via the same registry as the
+  token verifier) and per-IP bucket for unauthenticated traffic → 429 +
+  Retry-After. `run_http` now serves the guarded app via uvicorn directly;
+  knobs `http_max_body_bytes` (1 MiB), `http_rate_per_minute` (600),
+  `http_ip_rate_per_minute` (120), 0 disables a limiter. 12 new tests;
+  live smoke (authed 200 / anon 401) verified; full suite 897 passed.

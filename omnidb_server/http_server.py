@@ -182,6 +182,12 @@ def run_http(
 
     Binds to loopback by default. A wildcard bind is a decision the operator
     makes explicitly, and the first thing to check when this is exposed.
+
+    The ASGI app is wrapped in `HttpGuard` (body-size cap + per-tenant/IP
+    rate limits from the store config) and served by uvicorn directly —
+    mirroring `FastMCP.run_streamable_http_async` — because the SDK's
+    `mcp.run()` offers no middleware seam, and an unguarded listener is an
+    unbounded-body, unthrottled one.
     """
     from mcp.server.fastmcp import FastMCP
 
@@ -208,7 +214,25 @@ def run_http(
         file=__import__("sys").stderr,
         flush=True,
     )
-    mcp.run(transport="streamable-http")
+
+    from .http_guard import HttpGuard
+
+    cfg = store.cfg
+    guarded = HttpGuard(
+        mcp.streamable_http_app(), registry,
+        max_body_bytes=cfg.http_max_body_bytes,
+        tenant_per_minute=cfg.http_rate_per_minute,
+        ip_per_minute=cfg.http_ip_rate_per_minute,
+    )
+
+    import uvicorn
+
+    uvicorn.run(
+        guarded,
+        host=mcp.settings.host,
+        port=mcp.settings.port,
+        log_level=mcp.settings.log_level.lower(),
+    )
 
 
 def _register_tools(mcp, store) -> None:
