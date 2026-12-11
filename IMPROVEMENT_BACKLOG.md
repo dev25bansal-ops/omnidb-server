@@ -305,3 +305,14 @@ impact-per-effort. Check items off as they land; note the commit.
   import round 7 numeric sweep verified (`d65b485`+`e2602e7`).
   In flight: skills file-tool audit (serve-http), round-8
   search/update sweep (import).
+- 2026-12-12 — skills atomicity + store remainder verified (loop ticks
+  35-36): import_skill pre-validates every line against write policy
+  before any forget/remember — a refused bundle writes nothing and an
+  overwrite keeps the existing skill (`4a1d3ae`+`e0847d9`, serve-http;
+  residual non-policy mid-loop partial-write noted, accepted). Store
+  remainder typed validation: update_memory metadata, search sql,
+  recall k/k_fetch/as_of, briefing limit, query_stats hours
+  (`df7310b`+`52ea74a`, import round 8). CI 48883519399 fully green
+  (second consecutive complete pass); batch pushed through `52ea74a`.
+  In flight: doctor output-boundary audit (serve-http), tenancy/config
+  + query-text sweep (import round 9).
