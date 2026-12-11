@@ -261,3 +261,13 @@ impact-per-effort. Check items off as they land; note the commit.
   this tick; re-issue when reachable): pin CLI fastembed-load failure
   path (`cli.py` ~244-251); audit `test_index_construction_is_not_
   reproducible` for hardware-dependent assertions.
+- 2026-12-12 — CI/platform fixes landed (loop tick 28): `.gitattributes`
+  pins `* text=auto eol=lf` (Windows CRLF license failures) and the
+  construction-reproducibility premise became a recorded observation
+  (macOS identical-builds failures) — both in `05c0d22`. CI run
+  48875989331: ubuntu/windows/mutation/hnsw all green, macos 3.14 green,
+  macos 3.11/3.12 still running at tick time. Agent round 3 verified:
+  reembed identity pins (`65148ba`), supersede() exact-int fix
+  (`4984a59`+`c0d88a5`). In flight: serve-http agent on CLI
+  fastembed-load pin; import agent probing remember() item-field
+  coercions (`created_ms`/`access_count`/explicit `id`).
