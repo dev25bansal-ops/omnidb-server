@@ -130,6 +130,9 @@ def index_name(tenant: str, suffix: str) -> str:
     reach here, so the result cannot contain a path separator.
     """
     validate_tenant_id(tenant)
+    if (not isinstance(suffix, str) or not suffix
+            or "/" in suffix or "\\" in suffix or suffix in (".", "..")):
+        raise TenantError(f"invalid index suffix: {suffix!r}")
     return f"tenant-{tenant}.{suffix}"
 
 
@@ -162,6 +165,11 @@ class TenantRegistry:
         by_digest: dict[str, str] = {}
         for key in self.keys:
             validate_credential_tenant(key.tenant)
+            if (not isinstance(key.digest, str) or len(key.digest) != 64
+                    or any(c not in "0123456789abcdef" for c in key.digest)):
+                raise TenantError(
+                    f"malformed api key digest for tenant {key.tenant!r}: "
+                    "expected a 64-char hex sha256 digest (see hash_key)")
             if key.digest in by_digest:
                 raise TenantError(
                     f"duplicate api key: two entries share a digest and both "

@@ -265,6 +265,9 @@ class Config:
     # many episodes; a failed chunk retries alone on the next run.
     consolidation_chunk_episodes: int = 10
 
+    def __post_init__(self) -> None:
+        _validate_field_types(self)
+
     @staticmethod
     def load(home: str | Path | None = None) -> "Config":
         """Precedence: CLI arg > environment > omnidb.toml > built-in defaults.
@@ -346,10 +349,48 @@ class Config:
     from_env = load
 
 
+def _validate_field_types(cfg: "Config") -> None:
+    """Reject wrong-typed field values on direct construction.
+
+    `load()` coerces env/TOML values through _coerce first (strings into
+    ints/floats/bools are that path's input), so anything reaching here
+    wrong-typed came from a direct Config(...) call: store it verbatim
+    and it surfaces later as a raw TypeError or silent misbehavior
+    (k_fetch='12' fails every >= comparison downstream). Policy mirrors
+    _coerce's int/float/bool rules: bool is never an int; int fields take
+    exact ints (integral floats from JSON-ish callers still reject);
+    float fields take int/float; str fields take str; `tenants` takes a
+    dict or None; optional str fields take str or None.
+    """
+    for field in fields(cfg):
+        if field.name == "home":
+            continue
+        value = getattr(cfg, field.name)
+        default = _default_of(field)
+        ok = True
+        if isinstance(default, bool):
+            ok = isinstance(value, bool)
+        elif isinstance(default, int):
+            ok = isinstance(value, int) and not isinstance(value, bool)
+        elif isinstance(default, float):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        elif isinstance(default, str):
+            ok = isinstance(value, str)
+        elif field.name == "tenants":
+            ok = value is None or isinstance(value, dict)
+        elif default is None:
+            ok = value is None or isinstance(value, str)
+        if not ok:
+            raise ConfigError(
+                f"config value {field.name} has wrong type "
+                f"{type(value).__name__} (got {value!r})")
+
+
 def _validate_config(cfg: "Config") -> None:
     """Fail fast on obviously-broken values (E-15): a typo like
     `persist_every_ops = 0` otherwise turns into per-write sidecar dumps
     instead of a named configuration error."""
+    _validate_field_types(cfg)
     # AUDIT-I15: direct Config construction must obey finite-value policy too.
     for field in fields(cfg):
         if isinstance(field.default, float):
