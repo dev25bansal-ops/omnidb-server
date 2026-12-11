@@ -849,6 +849,8 @@ class MemoryStore:
             updated.append("content")
         new_metadata_json = None
         if metadata is not None:
+            if not isinstance(metadata, dict):
+                raise StoreError("metadata must be an object", E_TYPE)
             merged = json.loads(row["metadata"])
             merged.update(metadata)
             try:
@@ -1257,6 +1259,12 @@ class MemoryStore:
                k_fetch: int | None = None, agent_id: str | None = None,
                reranker: str | None = None, tenant: str = "default",
                as_of: int | None = None) -> list[dict]:
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise StoreError("k must be an integer >= 1", E_TYPE)
+        if k_fetch is not None and k_fetch:
+            _require_int_param(k_fetch, "k_fetch")
+        if as_of is not None:
+            as_of = _require_int_param(as_of, "as_of")
         from .recall import run_recall
         return run_recall(self, query, k, kind, k_fetch, agent_id, reranker,
                           log_query=self._query_log_enabled, tenant=tenant,
@@ -1283,6 +1291,8 @@ class MemoryStore:
                 "single-tenant CLI where the whole home is one trust domain",
                 E_READ_ONLY,
             )
+        if not isinstance(sql, str):
+            raise StoreError("sql must be a string", E_TYPE)
         t0 = time.perf_counter()
         statement = " ".join(sql.split()).rstrip(";").strip()
         match = _SQL_FIRST_WORD.match(statement)
@@ -1790,7 +1800,7 @@ class MemoryStore:
         section is tenant-scoped (an optional `agent_id` narrows further).
         `limit` bounds each section (clamped 1..50).
         """
-        limit = max(1, min(int(limit), 50))
+        limit = max(1, min(_require_int_param(limit, "limit"), 50))
         # Fixed-shape statements only (SEC-A3-10): the agent/kind filters are
         # written out as literals, never spliced from a parameter. Each query
         # is a tenant-fenced, live-rows SELECT with a constant ORDER BY.
@@ -1897,7 +1907,7 @@ class MemoryStore:
         operator's view is the unscoped one; on a multi-tenant home the caller
         passes a tenant to avoid one tenant seeing another's query text.
         """
-        window = max(float(hours), 0.0)
+        window = max(_require_finite_score(hours, "hours"), 0.0)
         cutoff = int((self.now_fn() - window * 3600.0) * 1000)
         # Scoped: AND tenant_id = ?. Unscoped: no predicate at all, which is the
         # single-tenant operator's view. Both are bound parameters — the SQL is
