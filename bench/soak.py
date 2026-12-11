@@ -296,8 +296,11 @@ def main(argv: list[str] | None = None) -> int:
     p95_first, p95_last = _p95(latencies[:third]), _p95(latencies[-third:])
     ops = sum(len(values) for values in timings.values())
     stable = p95_last <= _P95_RATIO_LIMIT * p95_first and wal_max < _WAL_LIMIT_BYTES
-    if rss_first:
-        stable = stable and rss_peak - rss_first < _RSS_GROWTH_LIMIT_BYTES
+    # Honesty invariant (pinned by test_j10): a missing RSS reading must
+    # never masquerade as a passing gate. Without psutil there is no RSS
+    # evidence at all, so the gate cannot pass — the growth conjunct must
+    # require a reading, not merely check growth when one exists.
+    stable = stable and bool(rss_first) and rss_peak - rss_first < _RSS_GROWTH_LIMIT_BYTES
     source_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     lines = [
         "workload_revision: bounded-live-v2",
