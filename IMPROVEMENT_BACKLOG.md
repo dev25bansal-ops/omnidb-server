@@ -29,7 +29,7 @@ impact-per-effort. Check items off as they land; note the commit.
       for an agent waking up cold — CLI + MCP tool
 - [x] Entity extraction on remember (Mem0): surface named entities into
       metadata so recall can match on them; offline-safe default
-- [ ] Export/import between backends parity note (already indexed)
+- [x] Export/import between backends parity note (already indexed)
 
 ## P2 — Tier-1 differentiators worth stealing
 
@@ -88,3 +88,8 @@ impact-per-effort. Check items off as they land; note the commit.
   presets surface in `schema()` under `edge_label_presets` and in the
   `related` tool docstring. Advisory only — any string remains a legal label,
   no schema change. 5 new tests; full suite 879 passed.
+- 2026-12-11 — P1 export/import parity note (loop tick 7): docs/
+  export-import-parity.md states the roundtrip contract (ids/fields/edges/
+  recall preserved; tombstones, vectors, last_accessed_ms, edge timestamps
+  and per-record tenant deliberately dropped; backup is the lossless path).
+  3 new tests pin the lossy corners; full suite 882 passed.

@@ -123,7 +123,7 @@ python -m omnidb_server stats                  # includes pending_compaction, re
 omnidb-server tenants                          # list every tenant in the home with live/soft-deleted/superseded counts (operator view, read-only)
 omnidb-server check                            # FTS integrity, index drift, orphan edges, WAL size
 omnidb-server purge [--vacuum]                 # hard-delete soft-deleted rows; --vacuum reclaims space
-omnidb-server export D:/backup/memories.jsonl  # dump all memories + edges to JSONL
+omnidb-server export D:/backup/memories.jsonl  # dump all memories + edges to JSONL (what roundtrips vs what drops: docs/export-import-parity.md)
 omnidb-server import D:/backup/memories.jsonl  # restore from a JSONL dump
 omnidb-server serve-http --host 127.0.0.1 --port 8765  # opt-in multi-tenant HTTP MCP (loopback; refuses no-credential start)
 omnidb-server tenant-key                     # generate one API key + the config entry for serve-http
