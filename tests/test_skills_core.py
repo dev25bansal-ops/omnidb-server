@@ -1,4 +1,11 @@
-"""Skill bundles (F-01) and query-log aggregation (F-02)."""
+"""Skill bundles (F-01) and query-log aggregation (F-02).
+
+Also pins the adversarial-input boundary: traversal member names, duplicate
+members, non-UTF8 members, hostile manifest names, partial-state on a
+mid-bundle store failure, and export path handling (symlinks, directories,
+unwritable parents). Expected throughout: structured OMN-* errors, no
+writes outside the target, no partial bundle state on failure.
+"""
 
 import json
 import time
@@ -284,6 +291,191 @@ def test_import_missing_file_is_not_found(tmp_path):
         assert exc.value.code == "OMN-021"
     finally:
         st.close()
+
+
+# --- adversarial bundle boundary -------------------------------------------
+# import_skill reads exactly two named members by name and never extracts
+# the archive, so traversal member names can only be ignored — pinned here
+# so a future "extractall" refactor fails loudly. Manifest names are data
+# (metadata["skill"]), never paths, so traversal-shaped names import as
+# inert strings; the pin records that they cannot escape into the
+# filesystem through any later use in this module (_skill_rows only ever
+# compares them as strings).
+
+
+def test_import_ignores_traversal_and_extra_members(tmp_path):
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = tmp_path / "trav.zip"
+        with zipfile.ZipFile(bundle, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"name": "trav"}))
+            zf.writestr("memories.jsonl", _VALID_LINE)
+            zf.writestr("../evil.txt", "pwned")
+            zf.writestr("/abs.txt", "pwned")
+            zf.writestr("sub/../../evil2.txt", "pwned")
+        result = import_skill(st, bundle)
+        assert result["name"] == "trav"
+        assert result["memories"] == 1
+        assert not (tmp_path / "evil.txt").exists()
+        assert not (tmp_path / "evil2.txt").exists()
+    finally:
+        st.close()
+
+
+def test_import_duplicate_manifest_member_last_wins(tmp_path):
+    """zipfile reads the last entry for a duplicated name; the bundle must
+    import deterministically under that name rather than crash or pick
+    the first."""
+    import warnings
+
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = tmp_path / "dup.zip"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(bundle, "w") as zf:
+                zf.writestr("manifest.json", json.dumps({"name": "first"}))
+                zf.writestr("manifest.json", json.dumps({"name": "second"}))
+                zf.writestr("memories.jsonl", _VALID_LINE)
+        result = import_skill(st, bundle)
+        assert result["name"] == "second"
+    finally:
+        st.close()
+
+
+@pytest.mark.parametrize("member", ["Manifest.json", "manifest.json "])
+def test_import_member_names_are_exact(tmp_path, member):
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = tmp_path / "case.zip"
+        with zipfile.ZipFile(bundle, "w") as zf:
+            zf.writestr(member, json.dumps({"name": "c"}))
+            zf.writestr("memories.jsonl", "")
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_TYPE
+        assert "missing" in str(exc.value)
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
+def test_import_non_utf8_memories_is_structured_error(tmp_path):
+    """memories.jsonl is decoded outside the manifest's ValueError guard;
+    a non-UTF8 member must still surface as OMN-002, not UnicodeDecodeError."""
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = tmp_path / "nonutf8.zip"
+        with zipfile.ZipFile(bundle, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"name": "nu"}))
+            zf.writestr("memories.jsonl", b"\xff\xfe not utf8")
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_TYPE
+        assert "memories.jsonl" in str(exc.value)
+        assert _memory_count(st) == 0
+    finally:
+        st.close()
+
+
+@pytest.mark.parametrize("name", [
+    "../../evil", "..\\..\\evil", "a/b", "a\\b", "skill\"quote",
+    "semi;colon", "per%cent",
+])
+def test_import_hostile_skill_names_are_inert_data(tmp_path, name):
+    st = conftest.make_store(tmp_path)
+    try:
+        bundle = _write_crafted_bundle(
+            tmp_path, "hostile.zip", json.dumps({"name": name}), _VALID_LINE)
+        result = import_skill(st, bundle)
+        assert result["name"] == name
+        assert result["memories"] == 1
+        assert [s["name"] for s in list_skills(st)] == [name]
+        assert not (tmp_path / "evil").exists()
+    finally:
+        st.close()
+
+
+def test_import_mid_bundle_store_failure_leaves_partial_state(tmp_path):
+    """DEFECT PIN (current behavior): import is not atomic. A store-level
+    refusal on line 3 (oversized content passes _parse_memory_lines but
+    fails remember's cap) leaves lines 1-2 remembered. The error is
+    structured; the partial state is the defect this pin records."""
+    st = conftest.make_store(tmp_path)
+    try:
+        oversized = json.dumps(
+            {"content": "x" * 200_000, "kind": "semantic", "metadata": {}}) + "\n"
+        bundle = _write_crafted_bundle(
+            tmp_path, "partial.zip", json.dumps({"name": "partial"}),
+            _VALID_LINE + _VALID_LINE + oversized)
+        with pytest.raises(StoreError) as exc:
+            import_skill(st, bundle)
+        assert exc.value.code == E_CONSTRAINT
+        assert _memory_count(st) == 2
+    finally:
+        st.close()
+
+
+@pytest.fixture
+def _export_store(tmp_path):
+    st = conftest.make_store(tmp_path)
+    st.remember("exportable row", kind="semantic", metadata={"skill": "exp"})
+    yield st
+    st.close()
+
+
+def test_export_path_is_directory_is_oserror(tmp_path, _export_store):
+    """DEFECT PIN (current behavior): _write_bundle's os.replace onto a
+    directory raises raw OSError at the function layer. The CLI boundary
+    converts it (cli.main handles OSError since 1d19f00); the function
+    contract recorded here is the raw raise."""
+    with pytest.raises(OSError):
+        export_skill(_export_store, "exp", tmp_path)
+
+
+def test_export_unwritable_parent_is_oserror(tmp_path, _export_store):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    with pytest.raises(OSError):
+        export_skill(_export_store, "exp", blocker / "b.zip")
+    assert [p for p in tmp_path.rglob("*.tmp")] == []
+
+
+def test_export_replaces_symlink_itself_not_target(tmp_path, _export_store):
+    """Atomic rename semantics: exporting onto a symlink path replaces the
+    link, never writes through it to the target file."""
+    import os
+
+    target = tmp_path / "real.zip"
+    target.write_bytes(b"ORIGINAL")
+    link = tmp_path / "link.zip"
+    try:
+        os.symlink(target, link)
+    except OSError:
+        pytest.skip("symlinks unavailable on this platform")
+    export_skill(_export_store, "exp", link)
+    assert target.read_bytes() == b"ORIGINAL"
+    assert not link.is_symlink()
+    with zipfile.ZipFile(link) as zf:
+        assert "manifest.json" in zf.namelist()
+
+
+def test_export_through_symlinked_directory_lands_in_target(
+        tmp_path, _export_store):
+    """A symlinked parent directory is followed (the operator named that
+    path); the bundle lands in the real directory inside it."""
+    import os
+
+    real = tmp_path / "real"
+    real.mkdir()
+    linkdir = tmp_path / "linkdir"
+    try:
+        os.symlink(real, linkdir, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable on this platform")
+    result = export_skill(_export_store, "exp", linkdir / "s.zip")
+    assert result["memories"] == 1
+    assert (real / "s.zip").exists()
 
 
 def test_query_stats_empty_table(tmp_path):
