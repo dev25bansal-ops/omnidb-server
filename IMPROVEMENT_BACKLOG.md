@@ -294,3 +294,14 @@ impact-per-effort. Check items off as they land; note the commit.
   contract (`7a4958a`). Batch `03c5368..7a4958a` pushed together;
   run 48881408939 in flight. In flight: HTTP transport escape audit
   (serve-http), numeric-param sweep (import round 7).
+- 2026-12-12 — CI fully green (loop tick 34): run 48881408939 on
+  `7a4958a` completed success — all 9 matrix jobs (3 OS × 3.11/3.12/3.14),
+  mutation-gate, hnsw-required, benchmark-gate. First uninterrupted
+  full-matrix pass since the tick-23 trigger repair; every diagnosed
+  failure class (mypy platform annotation, soak honesty, frontier
+  spread, SQ8 timing, macOS tmpdir, CRLF license, perf floor, sqlite
+  message pin) is closed. Held batch `17104f3..e2602e7` pushed; its run
+  in flight. HTTP boundary audit verified (`d5b6bbf`, no escape);
+  import round 7 numeric sweep verified (`d65b485`+`e2602e7`).
+  In flight: skills file-tool audit (serve-http), round-8
+  search/update sweep (import).
