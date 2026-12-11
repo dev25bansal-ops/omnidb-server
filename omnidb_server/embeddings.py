@@ -6,11 +6,15 @@ import sqlite3
 import threading
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .config import _EMBEDDER_SELECTORS, Config
 from .db import get_meta
+
+if TYPE_CHECKING:  # typing only: stdio deployments must not import fastembed
+    from fastembed import TextEmbedding as _TextEmbedding
 
 _TOKEN = re.compile(r"\w+")
 _DEFAULT_FASTEMBED_MODEL = "BAAI/bge-small-en-v1.5"
@@ -90,11 +94,11 @@ class FastEmbedEmbedder(Embedder):
 # across embedders (encode is a pure function of the texts), so cache one per
 # model name per process. Bounded: models are named explicitly by the caller
 # or pinned by a home, so this cannot grow without an operator asking for it.
-_FASTEMBED_MODEL_CACHE: dict[str, object] = {}
+_FASTEMBED_MODEL_CACHE: dict[str, "_TextEmbedding"] = {}
 _FASTEMBED_MODEL_LOCK = threading.Lock()
 
 
-def _shared_fastembed_model(model_name: str, text_embedding_cls):
+def _shared_fastembed_model(model_name: str, text_embedding_cls) -> "_TextEmbedding":
     with _FASTEMBED_MODEL_LOCK:
         model = _FASTEMBED_MODEL_CACHE.get(model_name)
         if model is None:

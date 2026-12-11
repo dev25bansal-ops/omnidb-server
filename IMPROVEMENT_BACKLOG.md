@@ -208,3 +208,9 @@ impact-per-effort. Check items off as they land; note the commit.
   oversized body 413 — plus current_tenant claim edges against the real
   MCP auth context). server.py 67.0%→93.5%, http_server.py 69.7%→100%,
   total branch coverage 88.1%→89.8% (gate floor 80%); suite 948→967 tests.
+- 2026-12-11 — mypy gate restored (loop tick 22): the tick-17 fastembed
+  cache typed its values as `object`, so `cached.embed(...)` failed the CI
+  type gate (`"object" has no attribute "embed"`). The cache now holds the
+  typed fastembed `TextEmbedding` (imported under TYPE_CHECKING so stdio
+  deployments still never import fastembed) and `_shared_fastembed_model`
+  is annotated. mypy clean over 29 files; full suite 962 passed/5 skipped.
