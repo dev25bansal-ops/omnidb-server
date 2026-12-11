@@ -564,3 +564,73 @@ def test_query_stats_rejects_bad_hours(store, bad):
     # accepted surface stays numeric
     assert store.query_stats(hours=2)["window_hours"] == 2.0
     assert store.query_stats(hours=0.5)["window_hours"] == 0.5
+
+
+# --- tenancy/config boundary: wrong types must fail typed ----------------------
+
+
+@pytest.mark.parametrize("suffix", ["../evil", "..\\evil", "a/b", ""],
+                         ids=["dotdot-slash", "dotdot-backslash", "slash",
+                              "empty"])
+def test_index_name_rejects_path_shaped_suffix(tmp_path, suffix):
+    """index_name() validates the tenant but not the suffix, so a
+    path-shaped suffix escapes the home directory (tenant-acme.../evil).
+    Suffixes are internal constants today; validate at the boundary so a
+    future caller cannot turn them into a traversal."""
+    from omnidb_server.tenancy import TenantError, index_name
+
+    with pytest.raises(TenantError):
+        index_name("acme", suffix)
+    assert index_name("acme", "hnsw") == "tenant-acme.hnsw"
+
+
+def test_registry_rejects_malformed_digest():
+    """TenantRegistry.__post_init__ validates tenants and duplicate digests
+    but never the digest itself: an empty/non-str digest constructs fine
+    and can never match a presented key (resolve hashes to 64-hex), so a
+    credential silently does not work instead of failing at startup."""
+    from omnidb_server.tenancy import TenantError, TenantKey, TenantRegistry
+
+    for bad_digest in ["", None, 42, "not-hex!"]:
+        with pytest.raises(TenantError):
+            TenantRegistry(keys=(TenantKey(digest=bad_digest, tenant="acme"),))
+
+
+@pytest.mark.parametrize("kwargs,field", [
+    ({"k_fetch": "12"}, "k_fetch"),
+    ({"k_fetch": 2.5}, "k_fetch"),
+    ({"k_fetch": True}, "k_fetch"),
+    ({"half_life_hours": "24"}, "half_life_hours"),
+    ({"corpus_mode": "yes"}, "corpus_mode"),
+    ({"corpus_mode": 1}, "corpus_mode"),
+    ({"vector_index": None}, "vector_index"),
+    ({"llm_base_url": 42}, "llm_base_url"),
+    ({"tenants": ["k"]}, "tenants"),
+], ids=["k_fetch-str", "k_fetch-float", "k_fetch-bool", "half_life-str",
+        "corpus-str", "corpus-int", "vector_index-none", "llm_url-int",
+        "tenants-list"])
+def test_config_direct_construction_validates_field_types(tmp_path, kwargs, field):
+    """Direct Config(...) construction bypasses _coerce/_validate_config
+    (load() runs both), so wrong-typed fields are stored verbatim and
+    surface later as raw TypeErrors or silent misbehavior (k_fetch='12'
+    compares False against >= 1 checks downstream; corpus_mode='yes' is
+    truthy-by-accident). Construction must validate field types and raise
+    ConfigError naming the field. Env/TOML paths keep their coercions.
+    """
+    from omnidb_server.config import Config, ConfigError
+
+    with pytest.raises(ConfigError) as raised:
+        Config(home=tmp_path, **kwargs)
+    assert field in str(raised.value)
+
+
+def test_config_direct_construction_accepts_valid_values(tmp_path):
+    """Control: correctly-typed direct construction (the conftest path)
+    is unaffected, including int values for float fields."""
+    from omnidb_server.config import Config
+
+    cfg = Config(home=tmp_path, embedder="hashing", vector_index="brute",
+                 k_fetch=12, half_life_hours=24, corpus_mode=True)
+    assert cfg.k_fetch == 12
+    assert cfg.half_life_hours == 24
+    assert Config(home=tmp_path).k_fetch == 50
