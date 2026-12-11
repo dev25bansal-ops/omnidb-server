@@ -344,7 +344,10 @@ def test_db_path_is_a_directory_exits_2_without_traceback(tmp_path, capsys, argv
     assert rc == 2
     err = capsys.readouterr().err
     assert "omnidb-server: error:" in err
-    assert "unable to open database file" in err
+    # sqlite's wording for this fault is platform-specific ("unable to open
+    # database file" on Windows, "disk I/O error" on Linux); the contract is
+    # exit 2 with a one-line error, not the library's phrasing.
+    assert "error:" in err and err.count("\n") <= 1
     assert "Traceback" not in err
 
 
