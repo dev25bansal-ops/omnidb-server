@@ -88,3 +88,16 @@ def test_abstention_and_no_evidence_excluded_and_counted(tmp_path):
     assert report["totals"]["skipped_no_evidence"] == 1
     assert report["totals"]["sessions_ingested"] == 2
     assert report["by_type"]["single-session-user"]["n"] == 1
+
+
+def test_report_records_embedder_and_progress(tmp_path, capsys):
+    report = lme.evaluate([_instance()], home_root=tmp_path, progress_every=1)
+    assert report["embedder"] == "hashing-v1"
+    err = capsys.readouterr().err
+    assert "[longmemeval] records=1" in err
+    assert "evaluated=1" in err
+
+
+def test_no_progress_by_default(tmp_path, capsys):
+    lme.evaluate([_instance()], home_root=tmp_path)
+    assert "[longmemeval]" not in capsys.readouterr().err

@@ -105,7 +105,7 @@ def _recall_at_k(retrieved: list[object], evidence: set[object], k: int) -> floa
 
 
 def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | None = None,
-             home_root: Path | None = None) -> dict:
+             home_root: Path | None = None, progress_every: int = 0) -> dict:
     """Run the turn-retrieval protocol and return a JSON-serialisable report."""
     if top_k < 10:
         raise ValueError("top_k must be at least 10 for the reported hit@10/recall@10")
@@ -123,6 +123,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
     excluded_adversarial = 0
     excluded_no_evidence = 0
     missing_evidence_refs = 0
+    embedder_name: str | None = None
 
     records = dataset if max_conversations is None else dataset[:max_conversations]
     try:
@@ -136,6 +137,8 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
             from omnidb_server.server import open_owned_store
 
             with open_owned_store(cfg) as store:
+                if embedder_name is None:
+                    embedder_name = store.embedder.name
                 dia_to_memory: dict[str, int] = {}
                 conv_turns = 0
                 session_items = []
@@ -223,6 +226,11 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                     "recall@5": round(sum(recall5) / len(recall5), 4) if recall5 else 0.0,
                     "recall@10": round(sum(recall10) / len(recall10), 4) if recall10 else 0.0,
                 })
+            if progress_every > 0 and (ci + 1) % progress_every == 0:
+                print(
+                    f"[locomo] conversations={ci + 1}/{len(records)} "
+                    f"turns={total_turns} elapsed_s={time.perf_counter() - started:.1f}",
+                    file=sys.stderr, flush=True)
     finally:
         if tmp is not None:
             # Windows can keep SQLite/WAL handles briefly after close; temp
@@ -255,6 +263,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
         "benchmark": "LoCoMo10 turn-level evidence retrieval (smoke protocol)",
         "not_qa_accuracy": True,
         "dataset_source": "snap-research/locomo data/locomo10.json (CC-BY-NC-4.0)",
+        "embedder": embedder_name,
         "embedder_note": (
             "Uses the store config resolved in this environment; report the "
             "embedder with any published numbers."
@@ -282,12 +291,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--max-conversations", type=int)
     parser.add_argument("--home-root", help="directory for per-conversation homes")
+    parser.add_argument("--progress-every", type=int, default=0,
+                        help="print progress to stderr every N conversations")
     args = parser.parse_args(argv)
 
     report = evaluate(
         _load_dataset(args.dataset), top_k=args.top_k,
         max_conversations=args.max_conversations,
-        home_root=Path(args.home_root) if args.home_root else None)
+        home_root=Path(args.home_root) if args.home_root else None,
+        progress_every=args.progress_every)
     if args.out:
         Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("LoCoMo turn-retrieval smoke (NOT QA accuracy)")

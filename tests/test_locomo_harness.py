@@ -83,3 +83,39 @@ def test_evaluate_excludes_category5_and_empty_evidence(tmp_path):
     }
     assert report["overall"]["n"] == 1
     assert report["by_category"]["1"]["n"] == 1
+
+
+def test_report_records_embedder_and_progress(tmp_path, capsys):
+    dataset = [{
+        "sample_id": "synthetic",
+        "conversation": {
+            "session_1_date_time": "1:00 pm on 8 May, 2023",
+            "session_1": [
+                {"speaker": "Ada", "dia_id": "D1:1",
+                 "text": "the cache ttl is thirty seconds"},
+            ],
+        },
+        "qa": [{"question": "cache ttl?", "answer": "30s",
+                "evidence": ["D1:1"], "category": 1}],
+    }]
+    report = locomo.evaluate(dataset, home_root=tmp_path, progress_every=1)
+    assert report["embedder"] == "hashing-v1"
+    err = capsys.readouterr().err
+    assert "[locomo] conversations=1/1" in err
+
+
+def test_no_progress_by_default(tmp_path, capsys):
+    dataset = [{
+        "sample_id": "synthetic",
+        "conversation": {
+            "session_1_date_time": "1:00 pm on 8 May, 2023",
+            "session_1": [
+                {"speaker": "Ada", "dia_id": "D1:1",
+                 "text": "the cache ttl is thirty seconds"},
+            ],
+        },
+        "qa": [{"question": "cache ttl?", "answer": "30s",
+                "evidence": ["D1:1"], "category": 1}],
+    }]
+    locomo.evaluate(dataset, home_root=tmp_path)
+    assert "[locomo]" not in capsys.readouterr().err

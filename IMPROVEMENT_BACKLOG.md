@@ -165,3 +165,8 @@ impact-per-effort. Check items off as they land; note the commit.
   process (lock-guarded); `_load_fastembed` fast-paths on a cache hit.
   Pinned by test_fastembed_model_is_loaded_once_per_process; embedder
   identity suite green.
+- 2026-12-11 — benchmark harness observability (loop tick 18): both smoke
+  harnesses (LoCoMo, LongMemEval) gained `--progress-every N` (stderr
+  progress every N records/conversations) and now stamp the report with the
+  `embedder` actually used, so a results JSON is self-describing instead of
+  relying on the filename. 4 new tests; harness suites green (19 passed).

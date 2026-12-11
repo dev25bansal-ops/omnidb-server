@@ -118,7 +118,8 @@ def _metrics(ranks: list[int], recalls5: list[float],
 
 def evaluate(dataset, *, top_k: int = 10,
              max_instances: int | None = None,
-             home_root: Path | None = None) -> dict:
+             home_root: Path | None = None,
+             progress_every: int = 0) -> dict:
     """Run the session-retrieval protocol; returns a JSON-serialisable report.
 
     ``dataset`` is any iterable of instance records (a list is fine for tests;
@@ -145,6 +146,7 @@ def evaluate(dataset, *, top_k: int = 10,
     total_sessions = 0
     skipped_abstention = 0
     skipped_no_evidence = 0
+    embedder_name: str | None = None
 
     records_seen = 0
     records = dataset if max_instances is None else _take(dataset, max_instances)
@@ -172,6 +174,8 @@ def evaluate(dataset, *, top_k: int = 10,
             home = root / f"inst-{ci}-{safe}"
             cfg = Config.load(home)
             with open_owned_store(cfg) as store:
+                if embedder_name is None:
+                    embedder_name = store.embedder.name
                 sid_to_memory: dict[str, int] = {}
                 for i, (sid, turns) in enumerate(zip(session_ids, sessions)):
                     text = _session_text(turns if isinstance(turns, list) else [])
@@ -214,6 +218,12 @@ def evaluate(dataset, *, top_k: int = 10,
                 instances.append({"question_id": qid, "question_type": qtype,
                                   "sessions": len(sid_to_memory),
                                   "first_hit_rank": rank})
+            if progress_every > 0 and records_seen % progress_every == 0:
+                print(
+                    f"[longmemeval] records={records_seen} "
+                    f"evaluated={len(instances)} sessions={total_sessions} "
+                    f"elapsed_s={time.perf_counter() - started:.1f}",
+                    file=sys.stderr, flush=True)
     finally:
         if tmp is not None:
             try:
@@ -228,6 +238,7 @@ def evaluate(dataset, *, top_k: int = 10,
         "benchmark": "LongMemEval-S session-level evidence retrieval (smoke protocol)",
         "not_qa_accuracy": True,
         "dataset_source": "xiaowu0162/longmemeval-cleaned longmemeval_s_cleaned.json",
+        "embedder": embedder_name,
         "totals": {
             "instances": records_seen,
             "evaluated": len(all_ranks),
@@ -251,10 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--max-instances", type=int)
     parser.add_argument("--home-root", help="directory for per-instance homes")
+    parser.add_argument("--progress-every", type=int, default=0,
+                        help="print progress to stderr every N records")
     args = parser.parse_args(argv)
     report = evaluate(iter_dataset(args.dataset), top_k=args.top_k,
                       max_instances=args.max_instances,
-                      home_root=Path(args.home_root) if args.home_root else None)
+                      home_root=Path(args.home_root) if args.home_root else None,
+                      progress_every=args.progress_every)
     if args.out:
         Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("LongMemEval-S session-retrieval smoke (NOT QA accuracy)")
