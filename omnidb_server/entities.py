@@ -42,7 +42,19 @@ def extract_entities(text: str) -> list[str]:
     capitalized words that do not overlap any already-claimed span --
     otherwise "Ada Lovelace" would also surface as bare "Ada"/"Lovelace"
     fragments. Single-letter and all-short tokens never match.
+
+    ``None`` means "no text" and returns ``[]``; any other non-str raises
+    StoreError(OMN-002) instead of leaking the ``re`` engine's raw
+    TypeError. Production only ever passes validated content (store calls
+    this after ``validate_content``), so the gate is defense-in-depth for
+    direct callers (tick 47).
     """
+    if text is None:
+        return []
+    if not isinstance(text, str):
+        from .store import E_TYPE, StoreError
+
+        raise StoreError("text must be a string", E_TYPE)
     if not text:
         return []
     seen: dict[str, str] = {}

@@ -387,6 +387,21 @@ def _validate_field_types(cfg: "Config") -> None:
             raise ConfigError(
                 f"config value {field.name} has wrong type "
                 f"{type(value).__name__} (got {value!r})")
+        # Finite gate for float fields (tick 47): `_coerce` rejects
+        # NaN/inf on the env/TOML load path, but direct construction
+        # only type-checked, so Config(recency_weight=nan) built
+        # happily and poisoned every recall score downstream. A float
+        # field must hold a finite value however it got there. (A huge
+        # int in a float field overflows float() — also non-finite.)
+        if isinstance(default, float) and ok:
+            try:
+                finite = math.isfinite(value)
+            except (OverflowError, TypeError, ValueError):
+                finite = False
+            if not finite:
+                raise ConfigError(
+                    f"config value {field.name} must be finite "
+                    f"(got {value!r})")
 
 
 def _validate_config(cfg: "Config") -> None:

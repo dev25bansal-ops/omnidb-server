@@ -20,6 +20,13 @@ def validate_content(content: object, max_chars: int) -> str:
     policy; raise TypeError/ValueError otherwise."""
     if not isinstance(content, str):
         raise TypeError(f"content must be a string, got {type(content).__name__}")
+    # A non-int max_chars used to leak a raw comparison TypeError
+    # ("'>' not supported...") that named neither parameter nor policy
+    # (tick 47). bool is an int subclass and True==1 would silently cap
+    # at one char; reject it like every other exact-int gate here.
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int):
+        raise TypeError(
+            f"max_chars must be an integer, got {type(max_chars).__name__}")
     if len(content) > max_chars:
         raise ValueError(
             f"content exceeds max_content_chars ({len(content)} > {max_chars} chars)"

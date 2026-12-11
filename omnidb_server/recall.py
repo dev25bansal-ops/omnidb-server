@@ -99,9 +99,15 @@ def run_recall(store, query: str, k: int, kind, k_fetch,
     are filtered against the row clock before fusion (bounded by fetch).
     """
     t0 = time.perf_counter()
+    # Exact-int gate, mirroring store.recall's: the `k < 1` comparison
+    # alone leaked a raw TypeError for str/None k (reachable via
+    # store.query, which forwards k unvalidated) and int() silently
+    # truncated float / mapped bool to 1 (tick 47).
+    if isinstance(k, bool) or not isinstance(k, int):
+        raise StoreError("k must be an integer >= 1", E_TYPE)
     if k < 1:
         raise StoreError("k must be >= 1", E_TYPE)
-    k = min(int(k), _MAX_RECALL_K)
+    k = min(k, _MAX_RECALL_K)
     fetch = min(max(int(k_fetch) if k_fetch else store.cfg.k_fetch, k),
                 _MAX_RECALL_K)
     if agent_id is not None and store.cfg.agent_overfetch > 1.0:
