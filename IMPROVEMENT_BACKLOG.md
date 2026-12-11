@@ -271,3 +271,16 @@ impact-per-effort. Check items off as they land; note the commit.
   (`4984a59`+`c0d88a5`). In flight: serve-http agent on CLI
   fastembed-load pin; import agent probing remember() item-field
   coercions (`created_ms`/`access_count`/explicit `id`).
+- 2026-12-12 — boundary-truthfulness rounds verified (loop ticks 29-30):
+  remember() field coercions + epoch-0 default rewrite fixed
+  (`c63ad1b`+`169594f`), forget/update/get entry-point id validation
+  (`9afa46d`+`ca45d0f`, import agent round 5; round 6 read-path sweep
+  queued), CLI exception-boundary audit found and fixed three traceback
+  escape classes — TOMLDecodeError, raw sqlite3.Error, OSError —
+  (`1d19f00`+`03c5368`, serve-http agent). Perf-smoke write floor
+  250→100/s after Windows runners measured 226-243/s (`87ac14d`). CI
+  runs keep getting superseded by backlog pushes; the
+  `cancel-in-progress` concurrency group means only the latest push's
+  matrix completes — batch pushes from now on. In flight: server.py
+  MCP exception-escape audit (serve-http), round-6 read-path sweep
+  (import).
