@@ -1006,3 +1006,148 @@ def test_operations_after_close_fail_typed_not_raw_sqlite(tmp_path):
         shock.get(1)
     with pytest.raises(StoreError):
         shock.recall("before close")
+
+
+# --- round 13: flush/checkpoint races, dual stores, recall-vs-forget -----------
+
+
+def test_concurrent_flush_checkpoint_vs_writes_no_torn_state(tmp_path):
+    """flush()/checkpoint()/maintenance_tick() racing remember/recall:
+    no raw sqlite errors, and live rows are exactly the admitted writes."""
+    shock = make_store(tmp_path / "h")
+    admitted: list[int] = []
+
+    def writer():
+        for i in range(40):
+            admitted.append(shock.remember(f"flush race {i} alpha")["id"])
+
+    def flusher():
+        for _ in range(30):
+            shock.flush()
+            shock.checkpoint()
+            shock.maintenance_tick()
+
+    def reader():
+        for _ in range(30):
+            shock.recall("flush race", k=10)
+
+    errors = _run_concurrently([writer, flusher, reader])
+    assert errors == []
+    assert shock.stats()["live"] == len(admitted) == 40
+    shock.close()
+
+    reopened = make_store(tmp_path / "h")
+    assert reopened.stats()["live"] == 40
+    reopened.close()
+
+
+def test_close_racing_flush_fails_typed(tmp_path):
+    """flush() looping while close() lands: flush calls that lose the race
+    must fail with StoreError (closed-gate), never raw ProgrammingError
+    from _persist_index on the closed connection. Round-12's gate exempted
+    flush()'s nesting via lock ownership; an outermost flush arriving
+    after _closed was set still slipped through _persist_index and raised
+    raw sqlite3 errors (set_meta/index.persist on the closed conn)."""
+    shock = make_store(tmp_path / "h")
+    shock.remember("flush close race")
+
+    def flusher():
+        for _ in range(50):
+            shock.flush()
+
+    errors = _run_concurrently([flusher, shock.close])
+    typed = [e for e in errors if e[0] == "StoreError"]
+    raw = [e for e in errors if e[0] != "StoreError"]
+    assert raw == []
+    assert typed  # the flusher inevitably outlives the close
+    assert all("closed" in msg for _t, msg in typed)
+
+
+def test_read_only_store_recall_and_query_do_not_write(tmp_path):
+    """The read-only diagnostic store must never write: recall's
+    access-count bump (run_recall UPDATE) and query logging both hit the
+    mode=ro connection and leaked raw OperationalError. Reads return
+    results without touching the database; close still never flushes."""
+    from omnidb_server.config import Config
+    from omnidb_server.server import open_read_only_store
+
+    home = tmp_path / "h"
+    seed = make_store(home)
+    mid = seed.remember("readonly probe row")["id"]
+    seed.flush()
+    seed.close()
+
+    ro = open_read_only_store(Config(home=home, embedder="hashing",
+                                     vector_index="brute", query_log=True))
+    try:
+        assert ro._read_only
+        hits = ro.recall("readonly probe", k=5)
+        assert [h["id"] for h in hits] == [mid]
+        assert [h["id"] for h in ro.query(text="readonly probe", k=5)] == [mid]
+        assert ro.get(mid)["id"] == mid
+        ro.flush()       # no-op on the diagnostic path
+        ro.checkpoint()  # PASSIVE checkpoint on a ro conn is a no-op in practice
+    finally:
+        ro.close()
+        ro.close()  # exactly-once still holds
+
+    reopened = make_store(home)
+    assert reopened.get(mid)["access_count"] == 0  # nothing was written
+    reopened.close()
+
+
+def test_two_stores_one_home_both_write_visible_after_reopen(tmp_path):
+    """Same-process second MemoryStore on one home (separate connection,
+    separate _op_lock): WAL + busy_timeout carry both writers; no
+    'database is locked' escapes, no lost rows after both close."""
+    home = tmp_path / "h"
+    store_a = make_store(home)
+    store_b = make_store(home)
+
+    def write_a():
+        for i in range(15):
+            store_a.remember(f"from A {i}")
+
+    def write_b():
+        for i in range(15):
+            store_b.remember(f"from B {i}")
+
+    errors = _run_concurrently([write_a, write_b])
+    assert errors == []
+    store_a.close()
+    store_b.close()
+
+    reopened = make_store(home)
+    assert reopened.stats()["live"] == 30
+    reopened.close()
+
+
+def test_recall_after_forget_event_never_sees_tombstoned(tmp_path):
+    """recall/query racing forget on the same ids: serialized, so a query
+    starting after the tombstone event never returns the forgotten rows
+    (no phantoms), and nothing crashes."""
+    shock = make_store(tmp_path / "h")
+    ids = [shock.remember(f"phantom probe {i} beta")["id"] for i in range(10)]
+    tombstoned = threading.Event()
+
+    def forgetter():
+        for mid in ids[:5]:
+            shock.forget(mid)
+        tombstoned.set()
+
+    def reader_after():
+        assert tombstoned.wait(timeout=10)
+        for _ in range(10):
+            assert {h["id"] for h in shock.recall("phantom probe", k=20)
+                    if h["id"] in ids[:5]} == set()
+            assert {h["id"] for h in shock.query(text="phantom probe", k=20)
+                    if h["id"] in ids[:5]} == set()
+
+    def churn():
+        for _ in range(10):
+            shock.recall("phantom probe", k=20)
+
+    errors = _run_concurrently([forgetter, reader_after, churn])
+    assert errors == []
+    assert shock.stats()["live"] == 5
+    shock.close()
