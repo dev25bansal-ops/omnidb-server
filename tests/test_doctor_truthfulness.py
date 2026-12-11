@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+# Boundary-truthfulness pins for `doctor`'s JSON report and exit mapping.
+# Branch-level recovery semantics (marker shapes, healed flags, per-marker
+# reporting) live in the tests above the boundary section at the end of this
+# file; that section pins only the output contract: structured JSON always,
+# every check present, exit 0/4 consistent with the report's ok flag.
 import json
 import sqlite3
 from pathlib import Path
@@ -428,3 +433,122 @@ def test_doctor_index_kind_empty_value_reads_as_unset(tmp_path):
 
     assert report["checks"]["index"]["ok"] is True
     assert "kind=unset" in report["checks"]["index"]["detail"]
+
+
+# --- output boundary: JSON shape + exit mapping -----------------------------
+# run_doctor must never raise, must always return every check, and the CLI
+# must map ok -> 0 / not-ok -> 4 with the report as parseable JSON on stdout
+# and nothing else (no traceback, no stderr noise). Faults covered here at
+# the contract level only; branch semantics are pinned above.
+
+_DOCTOR_CHECKS = {
+    "python", "platform", "sqlite", "fts5", "hnswlib", "fastembed",
+    "embedder", "index", "recovery", "home", "disk", "lock",
+}
+
+
+def _assert_doctor_contract(report, capsys=None):
+    assert set(report["checks"]) == _DOCTOR_CHECKS
+    for check in report["checks"].values():
+        assert isinstance(check["ok"], bool)
+        assert isinstance(check["detail"], str)
+    assert report["ok"] is all(c["ok"] for c in report["checks"].values())
+    json.dumps(report)  # must be serializable as-is
+    if capsys is not None:
+        captured = capsys.readouterr()
+        assert json.loads(captured.out) == report
+        assert "Traceback" not in captured.err
+
+
+def test_doctor_db_is_directory_reports_failure_not_absent(tmp_path):
+    """A directory where omnidb.db belongs is corruption, not a missing
+    database: is_file() is False for a directory, so the peeks used to
+    report "no database yet" and ok=True for a home that cannot open."""
+    (tmp_path / "omnidb.db").mkdir()
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    _assert_doctor_contract(report)
+    assert report["ok"] is False
+    assert report["checks"]["index"]["ok"] is False
+    assert "not a regular file" in report["checks"]["index"]["detail"]
+    assert report["checks"]["recovery"]["ok"] is False
+
+
+def test_doctor_cli_db_is_directory_exit_4(tmp_path, capsys):
+    (tmp_path / "omnidb.db").mkdir()
+
+    assert cli.main(["doctor", "--home", str(tmp_path)]) == 4
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert report["ok"] is False
+    assert "Traceback" not in captured.err
+
+
+def test_doctor_unparseable_pending_reembed_marker_fails_closed(tmp_path):
+    """The marker value "{not json" must fail the recovery check, not read
+    as clean: json.JSONDecodeError is a ValueError, but the guard caught
+    (TypeError, ValueError) from the shape check only — after the fix the
+    decode itself is inside the guard."""
+    _fresh_home_with_meta(tmp_path, {"pending_reembed": "{not json"})
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    _assert_doctor_contract(report)
+    assert report["ok"] is False
+    assert report["checks"]["recovery"]["ok"] is False
+    assert "unreadable" in report["checks"]["recovery"]["detail"]
+
+
+def test_doctor_missing_home_shape_and_exit(tmp_path, capsys):
+    home = tmp_path / "absent"
+    assert cli.main(["doctor", "--home", str(home)]) == 0
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    _assert_doctor_contract(report)
+    assert report["ok"] is True
+    assert "Traceback" not in captured.err
+
+
+def test_doctor_corrupt_sidecar_only_stays_informational(tmp_path):
+    """Sidecar-only corruption is not a doctor failure: no check reads the
+    sidecars (rows are the source of truth; open reconciles), so the
+    report stays ok and complete."""
+    store = make_store(tmp_path)
+    store.remember("sidecar probe row")
+    store.close()
+    (tmp_path / "vectors.npz").write_bytes(b"garbage sidecar")
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    _assert_doctor_contract(report)
+    assert report["ok"] is True
+
+
+def test_doctor_missing_meta_table_fails_index_and_recovery(tmp_path):
+    conn = sqlite3.connect(tmp_path / "omnidb.db")
+    conn.execute("CREATE TABLE t(x)")
+    conn.commit()
+    conn.close()
+
+    report = doctor.run_doctor(str(tmp_path))
+
+    _assert_doctor_contract(report)
+    assert report["ok"] is False
+    assert report["checks"]["index"]["ok"] is False
+    assert report["checks"]["recovery"]["ok"] is False
+
+
+def test_doctor_home_path_is_a_file_reports_not_usable(tmp_path):
+    """--home pointing at a regular file: the home check must fail (it is
+    not a usable home directory) instead of reporting "exists and
+    writable" via os.access on the file."""
+    not_a_home = tmp_path / "afile"
+    not_a_home.write_text("x", encoding="utf-8")
+
+    report = doctor.run_doctor(str(not_a_home))
+
+    _assert_doctor_contract(report)
+    assert report["ok"] is False
+    assert report["checks"]["home"]["ok"] is False
+    assert "not a directory" in report["checks"]["home"]["detail"]
