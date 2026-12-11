@@ -457,3 +457,110 @@ def test_min_score_surface_is_numeric(store):
         with pytest.raises(StoreError) as raised_spec:
             store.query({"text": "numeric chain", "min_score": bad})
         assert raised_spec.value.code == "OMN-002", bad
+
+
+# --- remaining store surface: wrong-typed inputs must fail typed ---------------
+
+
+@pytest.mark.parametrize("bad", ["nope", [1, 2], 42], ids=["str", "list", "int"])
+def test_update_rejects_non_dict_metadata(store, bad):
+    """update_memory(metadata=...) must be a dict.
+
+    merged.update(metadata) leaked raw ValueError/TypeError for str/list/
+    int metadata instead of the StoreError taxonomy. (Unserializable dict
+    values already raise OMN-002; pinned in test_audit_fixes_lead.)
+    """
+    mid = store.remember("metadata target")["id"]
+    with pytest.raises(StoreError) as raised:
+        store.update_memory(mid, metadata=bad)
+    assert raised.value.code == "OMN-002"
+    assert "metadata" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", [None, 42, ["SELECT 1"]],
+                         ids=["none", "int", "list"])
+def test_search_rejects_non_string_sql(store, bad):
+    """search(sql=...) must be a string.
+
+    A non-str sql crashed on sql.split() with a raw AttributeError instead
+    of a typed error.
+    """
+    with pytest.raises(StoreError) as raised:
+        store.search(bad, unscoped=True)
+    assert raised.value.code == "OMN-002"
+    assert "sql" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", ["2", 2.9, True, None],
+                         ids=["str", "float", "bool", "none"])
+def test_recall_rejects_non_integer_k(store, bad):
+    """recall(k=...) must be an exact int.
+
+    k < 1 compared raw values: str/None leaked a raw TypeError; 2.9 and
+    True silently coerced via int() in run_recall.
+    """
+    store.remember("k probe row")
+    with pytest.raises(StoreError) as raised:
+        store.recall("k probe", k=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "k must be" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", ["3", 3.9, True], ids=["str", "float", "bool"])
+def test_recall_rejects_non_integer_k_fetch(store, bad):
+    """recall(k_fetch=...) must be an exact int when supplied (None keeps
+    the config default). int() silently coerced str/float/bool;
+    k_fetch=0/False already fell back to the default via truthiness and
+    that behaviour is unchanged."""
+    store.remember("k_fetch probe row")
+    with pytest.raises(StoreError) as raised:
+        store.recall("k_fetch probe", k_fetch=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "k_fetch" in str(raised.value)
+    assert store.recall("k_fetch probe", k_fetch=None)
+    assert store.recall("k_fetch probe", k_fetch=0)
+
+
+@pytest.mark.parametrize("bad", ["2500", 2500.9, True],
+                         ids=["str", "float", "bool"])
+def test_recall_rejects_non_integer_as_of(store, bad):
+    """recall(as_of=...) binds raw: affinity made "2500" fence correctly
+    and True fence at 1ms (hiding everything) instead of failing. Same
+    exact-int rule as query()/related() round 7."""
+    store.remember("as_of probe row", created_ms=1000)
+    with pytest.raises(StoreError) as raised:
+        store.recall("as_of probe", as_of=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "as_of" in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", ["3", 2.9, True, None],
+                         ids=["str", "float", "bool", "none"])
+def test_briefing_rejects_non_integer_limit(store, bad):
+    """briefing(limit=...) must be an exact int (clamped 1..50 as before).
+
+    int() coerced str/float/bool silently; int(None) leaked TypeError.
+    """
+    store.remember("briefing probe row")
+    with pytest.raises(StoreError) as raised:
+        store.briefing(limit=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "limit" in str(raised.value)
+    assert store.briefing(limit=10)["recent"]
+
+
+@pytest.mark.parametrize("bad", [True, None, float("nan"), float("inf")],
+                         ids=["bool", "none", "nan", "inf"])
+def test_query_stats_rejects_bad_hours(store, bad):
+    """query_stats(hours=...) is float-domain (CLI/JSON may send 2 or 0.5)
+    but bool/None/NaN/inf must fail typed: float() coerced True to 1.0,
+    and NaN/inf crashed int(cutoff) with raw ValueError/OverflowError.
+    """
+    store.remember("hours probe row")
+    with pytest.raises(StoreError) as raised:
+        store.query_stats(hours=bad)
+    assert raised.value.code == "OMN-002", bad
+    assert "hours" in str(raised.value)
+    # accepted surface stays numeric
+    assert store.query_stats(hours=2)["window_hours"] == 2.0
+    assert store.query_stats(hours=0.5)["window_hours"] == 0.5
