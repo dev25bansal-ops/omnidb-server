@@ -223,3 +223,72 @@ def test_remember_integer_fields_accept_exact_ints(store):
     defaulted = store.remember("default control")
     assert store.get(defaulted["id"])["created_ms"] > 0
     assert store.get(defaulted["id"])["access_count"] == 0
+
+
+# --- forget/update/get: caller-supplied memory ids must not coerce ------------
+
+@pytest.mark.parametrize("bad", ["1", 1.9, True, None],
+                         ids=["str", "float", "bool", "none"])
+def test_forget_rejects_non_integer_id(store, bad):
+    """forget() must reject a non-integer memory_id, never coerce it.
+
+    forget_many's int() silently rewrites the id: int("1") succeeds,
+    int(1.9) truncates to 1, int(True) is 1 — so forget("1") tombstones
+    memory 1 instead of failing; int(None) leaks a raw TypeError outside
+    the StoreError taxonomy. Same class as link()/supersede().
+    """
+    mid = store.remember("forget target")["id"]
+    assert mid == 1
+    with pytest.raises(StoreError) as raised:
+        store.forget(bad)
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    assert store.stats()["live"] == 1
+    assert store.get(mid)["deleted_ms"] is None
+
+
+@pytest.mark.parametrize("bad", ["1", 1.9, "x", None],
+                         ids=["str", "float", "str-other", "none"])
+def test_forget_many_rejects_non_integer_id(store, bad):
+    """forget_many() validates every id before any tombstone: one bad id
+    rejects the batch and the good id in it is not forgotten either."""
+    good = store.remember("batch forget good")["id"]
+    other = store.remember("batch forget other")["id"]
+    assert (good, other) == (1, 2)
+    with pytest.raises(StoreError) as raised:
+        store.forget_many([good, bad])
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    assert store.stats()["live"] == 2
+    assert store.get(good)["deleted_ms"] is None
+
+
+@pytest.mark.parametrize("bad", ["1", True, None],
+                         ids=["str", "bool", "none"])
+def test_update_rejects_non_integer_id(store, bad):
+    """update_memory() must reject a non-integer memory_id.
+
+    get() binds the raw value (SQLite affinity makes "1" and True match
+    id 1), so update_memory("1", ...) / update_memory(True, ...) rewrote
+    memory 1's content instead of failing — and echoed the caller's
+    unvalidated value back as the result id.
+    """
+    mid = store.remember("update target")["id"]
+    assert mid == 1
+    with pytest.raises(StoreError) as raised:
+        store.update_memory(bad, content="rewritten content")
+    assert raised.value.code == "OMN-002"
+    assert "integer" in str(raised.value)
+    assert store.get(mid)["content"] == "update target"
+
+
+def test_get_rejects_non_integer_id(store):
+    """get() raises OMN-002 for a non-integer id instead of letting SQLite
+    affinity silently match "1"/True to id 1 (and 1.9/None to nothing)."""
+    mid = store.remember("get target")["id"]
+    assert mid == 1
+    for bad in ["1", 1.9, True, None]:
+        with pytest.raises(StoreError) as raised:
+            store.get(bad)
+        assert raised.value.code == "OMN-002", bad
+    assert store.get(mid)["id"] == mid
