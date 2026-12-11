@@ -354,6 +354,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(import_jsonl(store, args.path,
                                                tenant=_tenant_flag(args)), indent=2))
     except Exception as exc:
+        # Operator-input faults — malformed config, corrupt/unreadable home,
+        # unusable output paths, credential refusals — surface as exit 2.
+        # tomllib.TOMLDecodeError subclasses ValueError; sqlite3.Error is
+        # what an unreadable/corrupt database file raises before any DbError
+        # wrapper exists (migration failures are already wrapped: db.py).
+        # OSError covers FileExistsError/PermissionError from output paths
+        # (backup/export/skill write). Anything else is a programming error
+        # and keeps its traceback (open_read_only_store's F13 convention).
+        import sqlite3
+        import tomllib
+
         from .config import ConfigError
         from .db import DbError
         from .embeddings import EmbeddingError
@@ -361,8 +372,15 @@ def main(argv: list[str] | None = None) -> int:
         from .tenancy import TenantError
         from .vector_index import VectorIndexError
         if isinstance(exc, (StoreError, DbError, EmbeddingError,
-                            VectorIndexError, ConfigError, TenantError)):
-            print(f"omnidb-server: error: {exc}", file=sys.stderr)
+                            VectorIndexError, ConfigError, TenantError,
+                            tomllib.TOMLDecodeError, sqlite3.Error, OSError)):
+            # tomllib's message names the line/column but not the file; the
+            # operator needs to know which omnidb.toml to fix.
+            if isinstance(exc, tomllib.TOMLDecodeError):
+                print(f"omnidb-server: error: invalid omnidb.toml: {exc}",
+                      file=sys.stderr)
+            else:
+                print(f"omnidb-server: error: {exc}", file=sys.stderr)
             return 2
         raise
     return 0
