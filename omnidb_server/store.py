@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import os
 import re
 import sqlite3
@@ -114,6 +115,29 @@ def _require_int_id(value, what: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise StoreError(f"{what} must be an integer memory id", E_TYPE)
     return value
+
+
+def _require_int_param(value, what: str) -> int:
+    """Exact-integer check for a caller-supplied numeric parameter.
+
+    Same rule as _require_int_id (``int()`` coerces "1"/1.9/True silently),
+    worded for parameters like max_hops/as_of rather than memory ids.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StoreError(f"{what} must be an integer", E_TYPE)
+    return value
+
+
+def _require_finite_score(value, what: str = "min_score") -> float:
+    """min_score is float-domain: ints and floats pass (JSON clients send
+    0.5), but bool/str reject instead of float() coercing them, and
+    NaN/inf reject instead of silently filtering every row out."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise StoreError(f"{what} must be a finite number", E_TYPE)
+    score = float(value)
+    if not math.isfinite(score):
+        raise StoreError(f"{what} must be a finite number", E_TYPE)
+    return score
 
 
 def _optional_int_field(item: dict, field: str) -> int | None:
@@ -1092,20 +1116,27 @@ class MemoryStore:
         if spec.get("agent_id") is not None:
             agent_id = spec["agent_id"]
         if spec.get("max_hops") is not None:
-            max_hops = int(spec["max_hops"])
+            max_hops = _require_int_param(spec["max_hops"], "max_hops")
         graph_spec = spec.get("graph")
         if isinstance(graph_spec, dict):
-            max_hops = int(graph_spec.get("hops", max_hops))
+            max_hops = _require_int_param(
+                graph_spec.get("hops", max_hops), "max_hops")
             # graph_from is the seed override when the caller knows the id
             # explicitly; {"graph": {"hops": N}} alone means "seed from text".
             if graph_from is None and graph_spec.get("from") is not None:
                 graph_from = _require_int_id(graph_spec["from"], "graph_from")
+        else:
+            max_hops = _require_int_param(max_hops, "max_hops")
         if spec.get("min_score") is not None:
-            min_score = float(spec["min_score"])
+            min_score = _require_finite_score(spec["min_score"])
+        elif min_score is not None:
+            min_score = _require_finite_score(min_score)
         if spec.get("filter_metadata") is not None:
             filter_metadata = spec["filter_metadata"]
         if spec.get("as_of") is not None:
-            as_of = int(spec["as_of"])
+            as_of = _require_int_param(spec["as_of"], "as_of")
+        elif as_of is not None:
+            as_of = _require_int_param(as_of, "as_of")
 
         if not (text or semantic or graph_from):
             raise StoreError(
@@ -1337,9 +1368,12 @@ class MemoryStore:
                 tenant: str = "default",
                 as_of: int | None = None) -> list[dict]:
         memory_id = _require_int_id(memory_id, "memory id")
+        max_hops = _require_int_param(max_hops, "max_hops")
+        if as_of is not None:
+            as_of = _require_int_param(as_of, "as_of")
         # client-supplied hops are clamped: undirected recursion without visit
         # tracking is exponential even with modest depth
-        hops = max(1, min(int(max_hops), 8))
+        hops = max(1, min(max_hops, 8))
         join_cond = "(e.src = walk.node OR e.dst = walk.node)"
         # placeholder order: start node, seen-init, [label], depth limit,
         # tenant (fence), as_of (temporal fence), exclude-start,
