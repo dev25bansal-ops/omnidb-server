@@ -1,4 +1,5 @@
-"""Portability: JSONL export/import roundtrips preserve ids, fields and edges."""
+"""Portability: JSONL export/import roundtrips preserve ids, fields and edges,
+plus backup/re-embed identity-error surfaces."""
 
 import json
 import shutil
@@ -8,8 +9,10 @@ from pathlib import Path
 import pytest
 from conftest import make_store
 
+import omnidb_server.portability as portability
 from omnidb_server import db as dbmod
-from omnidb_server.portability import backup_home, export_jsonl, import_jsonl
+from omnidb_server.db import get_meta
+from omnidb_server.portability import backup_home, export_jsonl, import_jsonl, reembed_home
 from omnidb_server.store import StoreError
 
 
@@ -297,3 +300,99 @@ def test_import_skips_blank_lines_between_records(tmp_path):
     assert result["edges"] == 1
     assert dst.stats()["live"] == 2
     dst.close()
+
+
+# --- reembed_home identity errors (portability.py _embedder_from_stored_name
+# and the stored-name branches of reembed_home) -------------------------------
+
+class _AltEmbedder:
+    name = "alt-v1"
+    dim = 8
+
+    def encode(self, texts):
+        import numpy as np
+        return np.zeros((len(texts), self.dim), dtype=np.float32)
+
+
+def _seeded_home(tmp_path):
+    """A normal home with one row, closed, ready for a reembed attempt."""
+    home = tmp_path / "home"
+    st = make_store(home)
+    st.remember("seed row for reembed")
+    st.close()
+    return home
+
+
+def _set_embedder_meta(home, value):
+    conn = dbmod.connect(home)
+    try:
+        if value is None:
+            conn.execute("DELETE FROM meta WHERE key = 'embedder'")
+        else:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES ('embedder', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (value,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _assert_reembed_left_no_trace(home, *, expect_embedder):
+    """A rejected reembed writes nothing: rows, identity and the migration
+    marker are exactly as before, and no sidecar rebuild artifacts appear.
+    (.lock is the lock's own file, taken before the identity branches run.)"""
+    conn = dbmod.connect(home)
+    try:
+        assert get_meta(conn, "embedder") == expect_embedder
+        assert get_meta(conn, "reembed_pending") is None
+        assert conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 1
+    finally:
+        conn.close()
+    stray = [p.name for p in home.iterdir()
+             if "rebuild" in p.name or p.name.endswith(".tmp")]
+    assert stray == []
+
+
+def test_reembed_refuses_home_without_embedder_identity(tmp_path):
+    """No meta.embedder (a home never opened normally): OMN-005, no writes."""
+    home = _seeded_home(tmp_path)
+    _set_embedder_meta(home, None)
+    with pytest.raises(StoreError) as raised:
+        reembed_home(home, _AltEmbedder(), assume_yes=True)
+    assert raised.value.code == "OMN-005"
+    assert "no embedder identity" in str(raised.value)
+    _assert_reembed_left_no_trace(home, expect_embedder=None)
+
+
+@pytest.mark.parametrize("stored", ["bogus-model", "fastembed:"],
+                         ids=["unknown-name", "empty-fastembed-model"])
+def test_reembed_refuses_unloadable_stored_embedder(tmp_path, stored):
+    """_embedder_from_stored_name translates the loader's OMN-006 into a
+    'cannot load; re-embedding is not possible' error naming the stored
+    identity — and the refusal happens before any migration state exists."""
+    home = _seeded_home(tmp_path)
+    _set_embedder_meta(home, stored)
+    with pytest.raises(StoreError) as raised:
+        reembed_home(home, _AltEmbedder(), assume_yes=True)
+    assert raised.value.code == "OMN-006"
+    assert "cannot load; re-embedding is not possible" in str(raised.value)
+    assert stored in str(raised.value)
+    _assert_reembed_left_no_trace(home, expect_embedder=stored)
+
+
+def test_reembed_refuses_when_loadable_name_differs_from_stored(tmp_path, monkeypatch):
+    """Guard branch: if the loader returns an embedder whose name is not the
+    stored identity, reembed refuses (OMN-005) rather than migrating from a
+    different source than the home pins. Simulated by a loader that accepts
+    the stored name but rebuilds a differently-named embedder."""
+    home = _seeded_home(tmp_path)
+    # make_store pins hashing-v1; leave the stored identity intact
+    impostor = _AltEmbedder()  # name 'alt-v1' != stored 'hashing-v1'
+    monkeypatch.setattr(portability, "_embedder_from_stored_name",
+                        lambda name: impostor)
+    with pytest.raises(StoreError) as raised:
+        reembed_home(home, _AltEmbedder(), assume_yes=True)
+    assert raised.value.code == "OMN-005"
+    assert "!= loadable" in str(raised.value)
+    _assert_reembed_left_no_trace(home, expect_embedder="hashing-v1")
