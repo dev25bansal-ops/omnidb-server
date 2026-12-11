@@ -196,3 +196,15 @@ impact-per-effort. Check items off as they land; note the commit.
   docs URL real, server.json validated) while keeping adoption/registry
   listing as honestly maintainer-gated. All figures verified against the
   committed artifacts and live repo metadata.
+- 2026-12-11 — transport lifecycle coverage (loop tick 21): the weakest
+  modules under the CI coverage gate were the transports (server.py 67.0%,
+  http_server.py 69.7%). Added tests/test_serve_lifecycle.py (10 tests:
+  serve() lock refusal with zero writes, lock release when stack build or
+  store.close() raises, maintenance thread surviving failing tick/
+  checkpoint with stderr reporting, graceful-shutdown flush + SystemExit(0)
+  incl. flush-failure path, signal registration tolerance, daemon-thread
+  cleanup) and tests/test_http_transport_live.py (9 tests: live guarded
+  run_http listener — authed initialize 200, anon/wrong-token 401,
+  oversized body 413 — plus current_tenant claim edges against the real
+  MCP auth context). server.py 67.0%→93.5%, http_server.py 69.7%→100%,
+  total branch coverage 88.1%→89.8% (gate floor 80%); suite 948→967 tests.
