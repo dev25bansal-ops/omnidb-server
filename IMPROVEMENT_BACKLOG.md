@@ -237,3 +237,17 @@ impact-per-effort. Check items off as they land; note the commit.
   CHANGELOG [0.1.3] heading dated; dist/ rebuilt fresh (twine PASS,
   LICENSE/NOTICE asserted in sdist). Mutation + hnsw CI jobs already
   green on the tick-23 run.
+- 2026-12-12 — soak gate honesty (loop tick 25): CI run 48859530236 showed
+  `test_j10_soak_reports_psutil_status_honestly` failing because the
+  bounded-live workload in `bench/soak.py` skipped the RSS-growth conjunct
+  when psutil was absent, so `validation_gate_passed` could be True with
+  `rss_start_mb: n/a` — silent-pass dishonesty. Missing RSS now forces the
+  gate False; pinned both ways (psutil present; psutil hidden simulating CI).
+- 2026-12-12 — agent round 2 verified by main session: doctor marker-branch
+  tests (`9b2f7b2`, no production defect), serve-http TenantError→exit 2
+  fix + pin (`dd6184d`, `a3eb70f`; live probe confirms rc 2, no traceback),
+  macOS tmpdir path fix in tenant-router test (`2305504`, test-side only).
+  Skill agent re-tasked to the frontier-variance CI flake; serve-http agent
+  re-tasked to the SQ8-hoisting timing failure; import agent's
+  `store.link()` exact-int fix still in flight. Push + full CI re-run
+  pending those two CI fixes landing.
