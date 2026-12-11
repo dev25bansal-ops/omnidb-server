@@ -165,7 +165,10 @@ def _commit_or_rollback(conn: sqlite3.Connection, exc: sqlite3.Error) -> StoreEr
     """Roll back the open transaction and translate the sqlite error onto the
     OMN-* taxonomy. A failed write must never leave partial rows for a later,
     unrelated commit to pick up (BUG-03)."""
-    conn.rollback()
+    try:
+        conn.rollback()
+    except sqlite3.Error:
+        pass  # connection already closed (close raced the write); nothing to roll back
     code = E_CONSTRAINT if isinstance(exc, sqlite3.IntegrityError) else E_INTERNAL
     return StoreError(f"write failed: {exc}", code)
 
@@ -190,6 +193,19 @@ def _serialized(method):
     """
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
+        # close() itself must stay callable after closing (exactly-once
+        # no-op), so the closed-gate exempts it by identity. The gate
+        # tracks lock nesting depth: the outermost call on this thread
+        # (depth 0 -> 1) is where a closed store is refused; nested calls
+        # (remember -> remember_many, close -> flush) are continuations of
+        # an operation already admitted and must not trip it. A thread
+        # that was blocked on the lock while close() ran arrives at depth
+        # 0 after _closed is set and is refused typed.
+        owns = self._op_lock._is_owned()
+        if (getattr(method, "__name__", None) != "close"
+                and not owns
+                and getattr(self, "_closed", False)):
+            raise StoreError("store is closed", E_CONSTRAINT)
         tenant = kwargs.get("tenant")
         if tenant is not None:
             validate_tenant_id(tenant)
@@ -303,6 +319,7 @@ class MemoryStore:
         # AUDIT-I02: a read-only diagnostic store performs zero persistence:
         # no recovery, no meta writes, no flush on close.
         self._read_only = read_only
+        self._closed = False
         # Why this store's index is not the persisted one, when it is not.
         # The read-only opener falls back to a freshly built empty index after a
         # corrupt sidecar, which used to report itself as a healthy count-0
@@ -2232,6 +2249,13 @@ class MemoryStore:
 
     @_serialized
     def close(self) -> None:
+        if self._closed:
+            return  # exactly-once: racing/duplicate closes are no-ops
+        # Mark closed before flushing so a racing operation fails typed
+        # (StoreError from the _serialized gate) instead of hitting a
+        # half-closed connection; in-flight operations hold _op_lock and
+        # finish before this runs.
+        self._closed = True
         try:
             # AUDIT-I02: a read-only diagnostic store must never flush.
             if not self._read_only:
