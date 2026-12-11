@@ -1,0 +1,185 @@
+{
+  "benchmark": "LoCoMo10 turn-level evidence retrieval (smoke protocol)",
+  "not_qa_accuracy": true,
+  "dataset_source": "snap-research/locomo data/locomo10.json (CC-BY-NC-4.0)",
+  "embedder_note": "Uses the store config resolved in this environment; report the embedder with any published numbers.",
+  "conversations": [
+    {
+      "sample_id": "conv-26",
+      "turns": 419,
+      "evaluated_questions": 149,
+      "n": 149,
+      "hit@1": 0.0067,
+      "hit@5": 0.1141,
+      "hit@10": 0.2953,
+      "mrr": 0.0625,
+      "recall@5": 0.0884,
+      "recall@10": 0.2489
+    },
+    {
+      "sample_id": "conv-30",
+      "turns": 369,
+      "evaluated_questions": 81,
+      "n": 81,
+      "hit@1": 0.0247,
+      "hit@5": 0.0988,
+      "hit@10": 0.284,
+      "mrr": 0.0706,
+      "recall@5": 0.0751,
+      "recall@10": 0.2479
+    },
+    {
+      "sample_id": "conv-41",
+      "turns": 663,
+      "evaluated_questions": 152,
+      "n": 152,
+      "hit@1": 0.0263,
+      "hit@5": 0.0658,
+      "hit@10": 0.2961,
+      "mrr": 0.0653,
+      "recall@5": 0.0493,
+      "recall@10": 0.2659
+    },
+    {
+      "sample_id": "conv-42",
+      "turns": 629,
+      "evaluated_questions": 199,
+      "n": 199,
+      "hit@1": 0.0101,
+      "hit@5": 0.0955,
+      "hit@10": 0.2613,
+      "mrr": 0.0545,
+      "recall@5": 0.067,
+      "recall@10": 0.2185
+    },
+    {
+      "sample_id": "conv-43",
+      "turns": 680,
+      "evaluated_questions": 178,
+      "n": 178,
+      "hit@1": 0.0449,
+      "hit@5": 0.1517,
+      "hit@10": 0.3708,
+      "mrr": 0.1013,
+      "recall@5": 0.1015,
+      "recall@10": 0.2899
+    },
+    {
+      "sample_id": "conv-44",
+      "turns": 675,
+      "evaluated_questions": 123,
+      "n": 123,
+      "hit@1": 0.0244,
+      "hit@5": 0.1707,
+      "hit@10": 0.4472,
+      "mrr": 0.1093,
+      "recall@5": 0.123,
+      "recall@10": 0.3747
+    },
+    {
+      "sample_id": "conv-47",
+      "turns": 689,
+      "evaluated_questions": 150,
+      "n": 150,
+      "hit@1": 0.0067,
+      "hit@5": 0.0467,
+      "hit@10": 0.2867,
+      "mrr": 0.0451,
+      "recall@5": 0.0344,
+      "recall@10": 0.2533
+    },
+    {
+      "sample_id": "conv-48",
+      "turns": 681,
+      "evaluated_questions": 191,
+      "n": 191,
+      "hit@1": 0.0157,
+      "hit@5": 0.0838,
+      "hit@10": 0.267,
+      "mrr": 0.0617,
+      "recall@5": 0.0566,
+      "recall@10": 0.2142
+    },
+    {
+      "sample_id": "conv-49",
+      "turns": 509,
+      "evaluated_questions": 153,
+      "n": 153,
+      "hit@1": 0.0065,
+      "hit@5": 0.085,
+      "hit@10": 0.2614,
+      "mrr": 0.057,
+      "recall@5": 0.0412,
+      "recall@10": 0.1656
+    },
+    {
+      "sample_id": "conv-50",
+      "turns": 568,
+      "evaluated_questions": 155,
+      "n": 155,
+      "hit@1": 0.0129,
+      "hit@5": 0.0903,
+      "hit@10": 0.3226,
+      "mrr": 0.0683,
+      "recall@5": 0.0672,
+      "recall@10": 0.2737
+    }
+  ],
+  "totals": {
+    "conversations": 10,
+    "turns": 5882,
+    "evaluated_questions": 1531,
+    "excluded_category_5": 446,
+    "excluded_no_evidence": 4,
+    "missing_evidence_refs": 10
+  },
+  "overall": {
+    "n": 1531,
+    "hit@1": 0.0176,
+    "hit@5": 0.0993,
+    "hit@10": 0.3063,
+    "mrr": 0.0687,
+    "recall@5": 0.0692,
+    "recall@10": 0.2517
+  },
+  "by_category": {
+    "1": {
+      "n": 281,
+      "hit@1": 0.0463,
+      "hit@5": 0.2064,
+      "hit@10": 0.452,
+      "mrr": 0.1274,
+      "recall@5": 0.0801,
+      "recall@10": 0.2264
+    },
+    "2": {
+      "n": 320,
+      "hit@1": 0.025,
+      "hit@5": 0.1437,
+      "hit@10": 0.3844,
+      "mrr": 0.096,
+      "recall@5": 0.1336,
+      "recall@10": 0.3654
+    },
+    "3": {
+      "n": 89,
+      "hit@1": 0.0112,
+      "hit@5": 0.1348,
+      "hit@10": 0.3483,
+      "mrr": 0.0781,
+      "recall@5": 0.0756,
+      "recall@10": 0.2626
+    },
+    "4": {
+      "n": 841,
+      "hit@1": 0.0059,
+      "hit@5": 0.0428,
+      "hit@10": 0.2235,
+      "mrr": 0.0377,
+      "recall@5": 0.0404,
+      "recall@10": 0.2158
+    }
+  },
+  "took_s": 238.7,
+  "embedder": "fastembed (BAAI/bge-small-en-v1.5, OMNIDB_EMBEDDER=fastembed)"
+}
