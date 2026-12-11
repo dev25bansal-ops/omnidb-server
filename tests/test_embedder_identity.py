@@ -9,10 +9,10 @@ from conftest import make_store
 
 from omnidb_server import cli
 from omnidb_server import db as dbmod
-from omnidb_server.config import Config
+from omnidb_server.config import Config, ConfigError
 from omnidb_server.embeddings import make_embedder
 from omnidb_server.server import open_owned_store
-from omnidb_server.store import E_TYPE, E_VECTOR_DIM_MISMATCH, StoreError
+from omnidb_server.store import E_VECTOR_DIM_MISMATCH, StoreError
 
 
 def _install_fake_fastembed(monkeypatch, requested_models: list[str]) -> None:
@@ -94,24 +94,43 @@ def test_different_reembedded_models_do_not_collide(tmp_path, monkeypatch, capsy
     assert set(requested_models) == set(model_names)
 
 
-def test_unknown_embedder_selector_raises_typed_error(tmp_path):
+# --- selector taxonomy -------------------------------------------------------
+# validate_selector is config validation: it raises ConfigError, the same
+# class as every other config.py refusal (_validate_config's range checks,
+# _coerce, _validate_llm_base_url). It used to raise StoreError(OMN-002),
+# which made a config typo indistinguishable from a store request fault for
+# every programmatic caller (the CLI masks the distinction: both classes are
+# in cli.main's handled tuple). Pinned at BOTH call sites: config.py's
+# _validate_config and embeddings.make_embedder.
+
+
+def test_unknown_embedder_selector_raises_config_error(tmp_path):
     cfg = Config(home=tmp_path, embedder="clip", vector_index="brute")
 
-    with pytest.raises(StoreError) as exc_info:
+    with pytest.raises(ConfigError) as exc_info:
         make_embedder(cfg)
 
-    assert exc_info.value.code == E_TYPE
     assert "auto, hashing, fastembed" in str(exc_info.value)
+    assert not hasattr(exc_info.value, "code")  # no OMN-* code on config faults
 
 
-def test_unknown_vector_backend_selector_raises_typed_error(tmp_path, monkeypatch):
+def test_unknown_vector_backend_selector_raises_config_error(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNIDB_VECTOR_INDEX", "annoy")
 
-    with pytest.raises(StoreError) as exc_info:
+    with pytest.raises(ConfigError) as exc_info:
         Config.load(home=tmp_path)
 
-    assert exc_info.value.code == E_TYPE
     assert "auto, hnsw, brute" in str(exc_info.value)
+    assert not hasattr(exc_info.value, "code")
+
+
+def test_unknown_embedder_selector_via_config_load_is_config_error(
+        tmp_path, monkeypatch):
+    """The config.py call site through the public load path (env selector)."""
+    monkeypatch.setenv("OMNIDB_EMBEDDER", "clip")
+
+    with pytest.raises(ConfigError, match="auto, hashing, fastembed"):
+        Config.load(home=tmp_path)
 
 
 def test_unknown_pinned_fastembed_model_raises_typed_error(tmp_path, monkeypatch):
