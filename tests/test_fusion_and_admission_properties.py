@@ -519,3 +519,42 @@ def test_fts_oracle_mirrors_the_unicode_fold():
     # must survive, which is the other half of the same rule.
     decomposed = "ñ"          # n + U+0303
     assert fts_match_query(decomposed) == _reference_fts_expression(decomposed, 24)
+
+
+# ---------------------------------------------------------------------------
+# Boundary hardening (tick 47): validate_content wrong-type surface.
+# The admission contract above covers trigger patterns; content had only
+# size pins via remember. The module docstring promises TypeError for
+# type faults and ValueError for size faults; a non-int `max_chars` used
+# to leak a raw comparison TypeError ("'>' not supported...") that is
+# neither — now a deliberate TypeError naming the parameter.
+# ---------------------------------------------------------------------------
+
+def test_validate_content_rejects_wrong_type_content():
+    from omnidb_server.validation import validate_content
+
+    for bad in (b"hello", 123, None, ["x"], object()):
+        with pytest.raises(TypeError):
+            validate_content(bad, 10)
+
+
+def test_validate_content_rejects_wrong_type_max_chars():
+    from omnidb_server.validation import validate_content
+
+    for bad_max in ("12", None, object(), [12], True, 3.5, float("nan"),
+                    float("inf")):
+        # match= matters: the pre-fix code raised a raw comparison
+        # TypeError ("'>' not supported...") that also satisfies
+        # pytest.raises(TypeError); the deliberate refusal names the
+        # parameter, which the raw error never did.
+        with pytest.raises(TypeError, match="max_chars"):
+            validate_content("hello", bad_max)  # type: ignore[arg-type]
+
+
+def test_validate_content_boundary_and_oversize():
+    from omnidb_server.validation import validate_content
+
+    assert validate_content("x" * 100, 100) == "x" * 100
+    with pytest.raises(ValueError):
+        validate_content("x" * 101, 100)
+    # a float bound is a wrong type, not a comparison (dedicated pin above)

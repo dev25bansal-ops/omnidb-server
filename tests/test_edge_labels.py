@@ -58,3 +58,29 @@ def test_custom_label_still_works(store):
     store.link(a, b, label="my_custom_relation")
     hits = store.related(a, label="my_custom_relation")
     assert [h["id"] for h in hits] == [b]
+
+
+# ---------------------------------------------------------------------------
+# Boundary hardening (tick 47): labels.py is a constants module — there is
+# no function surface to fuzz — but two invariants are worth pinning:
+# the vocabulary values are all non-empty strings (an empty meaning would
+# be a silent schema() blemish), and schema()'s preset list is a fresh
+# construction each call, so a caller mutating the returned list/dicts
+# cannot corrupt the shared EDGE_LABEL_PRESETS other callers read.
+# ---------------------------------------------------------------------------
+
+def test_preset_meanings_are_non_empty_strings():
+    assert EDGE_LABEL_PRESETS
+    for name, meaning in EDGE_LABEL_PRESETS.items():
+        assert isinstance(name, str) and name
+        assert isinstance(meaning, str) and meaning.strip()
+
+
+def test_schema_presets_are_not_aliased_to_module_dict(store):
+    first = store.schema()["edge_label_presets"]
+    first.append({"label": "probe", "meaning": "probe"})
+    first[0]["meaning"] = "mutated"
+    second = store.schema()["edge_label_presets"]
+    assert all(p["label"] != "probe" for p in second)
+    assert all(p["meaning"] != "mutated" for p in second)
+    assert EDGE_LABEL_PRESETS["related"] == "generic association (the default)"

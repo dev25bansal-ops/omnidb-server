@@ -95,3 +95,27 @@ def test_recall_can_filter_on_an_extracted_entity(store):
     # refines a text query; a bare filter with no text is rejected by design)
     assert store.query(text="notes compiler",
                        filter_metadata={"entities": "No Such Person"}) == []
+
+
+# ---------------------------------------------------------------------------
+# Boundary hardening (tick 47): extract_entities is called by remember()
+# *after* validate_content, so production only ever hands it a str — but
+# the function is public and its contract is "pure function of text".
+# Non-str non-None now raises the store taxonomy instead of leaking a raw
+# ``re`` TypeError; None keeps its falsy "no text" behaviour.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", [123, 1.5, b"Ada Lovelace", ["Ada Lovelace"],
+                                 {"text": "x"}, object(), True],
+                         ids=["int", "float", "bytes", "list", "dict",
+                              "object", "bool"])
+def test_extract_entities_rejects_non_string(bad):
+    from omnidb_server.store import E_TYPE, StoreError
+
+    with pytest.raises(StoreError) as raised:
+        extract_entities(bad)
+    assert raised.value.code == E_TYPE
+
+
+def test_extract_entities_none_is_empty():
+    assert extract_entities(None) == []
