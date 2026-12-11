@@ -251,3 +251,13 @@ impact-per-effort. Check items off as they land; note the commit.
   re-tasked to the SQ8-hoisting timing failure; import agent's
   `store.link()` exact-int fix still in flight. Push + full CI re-run
   pending those two CI fixes landing.
+- 2026-12-12 — CI run 48872274833 follow-up (loop tick 27): frontier fix
+  (`2a59bea`) and soak fix held on all runners; mutation + hnsw gates green.
+  SQ8 hoisting test still failed on ubuntu 3.11/3.14 — its warm-median
+  timing arm (1.25x margin) measured true ratios ~1.17-1.24x there, while
+  the tracemalloc allocation proxy passed everywhere. Timing demoted to a
+  recorded warning; allocation peak is the gate (`2ca302a`, pushed).
+  Pending re-tasks (serve-http and skill sessions not reachable by name
+  this tick; re-issue when reachable): pin CLI fastembed-load failure
+  path (`cli.py` ~244-251); audit `test_index_construction_is_not_
+  reproducible` for hardware-dependent assertions.
