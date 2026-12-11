@@ -335,3 +335,14 @@ impact-per-effort. Check items off as they land; note the commit.
   (fourth consecutive complete pass); batch pushed through `33f0e1f`.
   In flight: validate_selector taxonomy unification (serve-http),
   embeddings sweep (import round 10).
+- 2026-12-12 — embeddings + selector taxonomy verified (loop ticks
+  41-42): encode() rejects bare-str/non-str inputs and HashingEmbedder
+  validates dim at construction (`3e44e95`+`8382f86`, import round 10);
+  validate_selector now raises ConfigError like every config.py sibling
+  (`8cd23fc`+`d4793dd`, serve-http; embeddings site needs no translation,
+  CLI surface unchanged). CI 48889115006 fully green (fifth consecutive
+  complete pass); batch pushed through `d4793dd`. Boundary campaign
+  status: store/tenancy/config/embeddings/skills/doctor/CLI/MCP/HTTP
+  audited; remaining: db.py (import round 11), vector_index
+  (serve-http). After those, the campaign closes — next areas are
+  concurrency/stress and docs-claims freshness.
