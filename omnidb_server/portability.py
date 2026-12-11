@@ -31,6 +31,19 @@ _SIDECAR_GLOBS = ("tenant-*.npz", "tenant-*.hnsw", "tenant-*.hnsw.deleted.json",
                   "vectors.npz", "index.hnsw", "index.hnsw.deleted.json")
 
 
+def _require_int_id(value, lineno: int, what: str) -> int:
+    """Exact-integer check for a hand-edited export's id/endpoint fields.
+
+    ``int()`` alone would silently rewrite a corrupt export: ``int("2")``
+    and ``int(2.5)`` succeed (the latter truncating), and ``int(True)`` is 1.
+    An export line must carry a real JSON integer, so anything else fails
+    with the line named rather than importing the coerced value.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StoreError(f"line {lineno}: {what} must be an integer", E_TYPE)
+    return value
+
+
 def _sidecar_files(home) -> list:
     """Every sidecar in `home`, newest schema first, de-duplicated by name."""
     found: dict[str, object] = {}
@@ -501,10 +514,7 @@ def import_jsonl(store, path: str | Path, *,
             patterns = record.get("trigger_patterns")
             if patterns is not None and not isinstance(patterns, list):
                 raise StoreError(f"line {lineno}: trigger_patterns must be a list", E_TYPE)
-            try:
-                mid = int(record["id"])
-            except (TypeError, ValueError) as exc:
-                raise StoreError(f"line {lineno}: memory id must be an integer", E_TYPE) from exc
+            mid = _require_int_id(record["id"], lineno, "memory id")
             if mid in seen_ids:
                 raise StoreError(f"line {lineno}: duplicate memory id {mid}", E_CONSTRAINT)
             # AUDIT-I21: the same content/pattern policy as creation, applied
@@ -522,11 +532,8 @@ def import_jsonl(store, path: str | Path, *,
         elif kind == "edge":
             if not all(field in record for field in ("src", "dst", "label")):
                 raise StoreError(f"line {lineno}: edge record needs src, dst and label", E_TYPE)
-            try:
-                src = int(record["src"])
-                dst = int(record["dst"])
-            except (TypeError, ValueError) as exc:
-                raise StoreError(f"line {lineno}: edge endpoints must be integers", E_TYPE) from exc
+            src = _require_int_id(record["src"], lineno, "edge endpoint")
+            dst = _require_int_id(record["dst"], lineno, "edge endpoint")
             # AUDIT-I04: unresolved endpoints are a hard error, not a silent
             # skip — the report must reflect what was actually applied.
             for endpoint in (src, dst):
