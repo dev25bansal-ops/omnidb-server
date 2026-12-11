@@ -1151,3 +1151,127 @@ def test_recall_after_forget_event_never_sees_tombstoned(tmp_path):
     assert errors == []
     assert shock.stats()["live"] == 5
     shock.close()
+
+
+# --- round 14: vector-index threading edge --------------------------------------
+
+
+def test_concurrent_update_same_id_vector_matches_final_row(tmp_path):
+    """Concurrent update_memory on one id: serialization means the final
+    row content and its indexed vector come from the same winning update;
+    after reopen (reconciliation), recalling the final text surfaces the
+    id at the top — no stale-vector drift."""
+    shock = make_store(tmp_path / "h")
+    mid = shock.remember("original topic alpha")["id"]
+
+    def upd(n):
+        for i in range(10):
+            shock.update_memory(mid, content=f"update n{n} iter{i} topic")
+
+    errors = _run_concurrently([lambda n=n: upd(n) for n in range(4)])
+    assert errors == []
+    final = shock.get(mid)["content"]
+    shock.close()
+
+    reopened = make_store(tmp_path / "h")
+    assert reopened.get(mid)["content"] == final
+    hits = reopened.recall(final, k=3)
+    assert hits and hits[0]["id"] == mid
+    reopened.close()
+
+
+def test_rebuild_index_racing_writes_and_reads(tmp_path):
+    """rebuild_index() racing remember/recall: no crashes, no garbage
+    vectors served, every admitted write present after reopen."""
+    shock = make_store(tmp_path / "h")
+    for i in range(30):
+        shock.remember(f"rebuild probe {i} gamma")
+
+    def rebuilder():
+        for _ in range(5):
+            shock.rebuild_index()
+
+    def writer():
+        for i in range(30, 50):
+            shock.remember(f"rebuild probe {i} gamma")
+
+    def reader():
+        for _ in range(15):
+            for hit in shock.recall("rebuild probe gamma", k=10):
+                assert "rebuild probe" in hit["content"]
+
+    errors = _run_concurrently([rebuilder, writer, reader])
+    assert errors == []
+    assert shock.stats()["live"] == 50
+    shock.close()
+
+    reopened = make_store(tmp_path / "h")
+    assert reopened.stats()["live"] == 50
+    reopened.close()
+
+
+def test_consolidate_racing_writes_add_only(tmp_path):
+    """Consolidation racing concurrent writes keeps the ADD-only contract:
+    every admitted write survives; consolidation adds facts without
+    losing or duplicating rows."""
+    shock = make_store(tmp_path / "h")
+    for i in range(5):
+        shock.remember(f"episode fact {i} observed daily", kind="episodic")
+
+    def writer(n):
+        for i in range(10):
+            shock.remember(f"concurrent write {n}-{i}")
+
+    def consol():
+        for _ in range(3):
+            consolidate.run_consolidation(shock, hours=24)
+
+    errors = _run_concurrently(
+        [lambda n=n: writer(n) for n in range(2)] + [consol])
+    assert errors == []
+    admitted = shock.conn.execute(
+        "SELECT COUNT(*) FROM memories WHERE content LIKE 'concurrent write%'"
+    ).fetchone()[0]
+    assert admitted == 20
+    # 5 episodes + 20 writes + the consolidated facts (5 from the first run)
+    assert shock.stats()["live"] == 30
+    shock.close()
+
+
+def test_hnsw_persist_racing_close_reopens_clean(tmp_path):
+    """flush()/remember racing close() on the hnsw backend: no torn
+    sidecar survives — reopen reconciles (index_dirty mechanism) and
+    recall returns live rows. Skipped when hnswlib is unavailable (the
+    brute backend's persist-vs-close race is round 13's flush test)."""
+    pytest.importorskip("hnswlib")
+    from conftest import make_store_at
+
+    home = tmp_path / "h"
+    shock = make_store_at(home, kind="hnsw")
+    for i in range(20):
+        shock.remember(f"hnsw probe {i} epsilon")
+
+    def flusher():
+        for _ in range(30):
+            try:
+                shock.flush()
+            except Exception:
+                break
+
+    def writer():
+        for i in range(20, 35):
+            try:
+                shock.remember(f"hnsw probe {i} epsilon")
+            except Exception:
+                break
+
+    errors = _run_concurrently([flusher, writer, shock.close])
+    # The racing writer/flusher may fail typed (StoreError: closed) once
+    # close wins; anything else is a defect.
+    assert all(name == "StoreError" for name, _msg in errors)
+
+    reopened = make_store_at(home, kind="hnsw")
+    hits = reopened.recall("hnsw probe epsilon", k=5)
+    assert hits and all("hnsw probe" in h["content"] for h in hits)
+    assert reopened.stats()["live"] >= 20
+    reopened.close()
