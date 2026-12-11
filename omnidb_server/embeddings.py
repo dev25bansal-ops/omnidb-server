@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -75,18 +76,49 @@ class FastEmbedEmbedder(Embedder):
         from fastembed import TextEmbedding
 
         model_name = model_name or _DEFAULT_FASTEMBED_MODEL
-        self._model = TextEmbedding(model_name=model_name)
         self.name = f"{_FASTEMBED_PREFIX}{model_name}"
+        self._model = _shared_fastembed_model(model_name, TextEmbedding)
         self.dim = int(np.asarray(next(iter(self._model.embed(["dim probe"])))).shape[0])
 
     def encode(self, texts: list[str]) -> np.ndarray:
         return np.asarray(list(self._model.embed(texts)), dtype=np.float32)
 
 
+# Loading a fastembed model builds an ONNX session and dominates the cost of
+# opening a store in benchmarks and batch jobs that open many stores in one
+# process. The underlying TextEmbedding object is safe to share read-only
+# across embedders (encode is a pure function of the texts), so cache one per
+# model name per process. Bounded: models are named explicitly by the caller
+# or pinned by a home, so this cannot grow without an operator asking for it.
+_FASTEMBED_MODEL_CACHE: dict[str, object] = {}
+_FASTEMBED_MODEL_LOCK = threading.Lock()
+
+
+def _shared_fastembed_model(model_name: str, text_embedding_cls):
+    with _FASTEMBED_MODEL_LOCK:
+        model = _FASTEMBED_MODEL_CACHE.get(model_name)
+        if model is None:
+            model = text_embedding_cls(model_name=model_name)
+            _FASTEMBED_MODEL_CACHE[model_name] = model
+        return model
+
+
 def _load_fastembed(model_name: str) -> FastEmbedEmbedder:
     from fastembed import TextEmbedding
 
     from .store import E_VECTOR_DIM_MISMATCH, StoreError
+
+    # Fast path: a previously loaded model for this name needs no catalog
+    # round-trip and no second ONNX session.
+    with _FASTEMBED_MODEL_LOCK:
+        cached = _FASTEMBED_MODEL_CACHE.get(model_name)
+    if cached is not None:
+        embedder = object.__new__(FastEmbedEmbedder)
+        embedder._model = cached
+        embedder.name = f"{_FASTEMBED_PREFIX}{model_name}"
+        embedder.dim = int(
+            np.asarray(next(iter(cached.embed(["dim probe"])))).shape[0])
+        return embedder
 
     try:
         supported = {record["model"] for record in TextEmbedding.list_supported_models()}

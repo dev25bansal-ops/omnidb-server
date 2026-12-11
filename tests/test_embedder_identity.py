@@ -16,6 +16,12 @@ from omnidb_server.store import E_TYPE, E_VECTOR_DIM_MISMATCH, StoreError
 
 
 def _install_fake_fastembed(monkeypatch, requested_models: list[str]) -> None:
+    from omnidb_server import embeddings
+
+    # Each fake installs a fresh FakeTextEmbedding class; the per-process
+    # shared-model cache must not hand back a previous test's fake object.
+    monkeypatch.setattr(embeddings, "_FASTEMBED_MODEL_CACHE", {})
+
     class FakeTextEmbedding:
         @staticmethod
         def list_supported_models():
@@ -134,3 +140,28 @@ def test_fastembed_vectors_remain_float32(tmp_path, monkeypatch):
     vector = embedder.encode(["one", "two"])[0]
     assert isinstance(vector, np.ndarray)
     assert vector.dtype == np.float32
+
+
+def test_fastembed_model_is_loaded_once_per_process(tmp_path, monkeypatch):
+    """Opening many stores in one process must not rebuild the ONNX model.
+
+    Pins the per-process shared-model cache: two make_embedder calls for the
+    same model construct TextEmbedding once and share the underlying object,
+    while a second model still loads separately.
+    """
+    from omnidb_server import embeddings
+
+    requested_models: list[str] = []
+    _install_fake_fastembed(monkeypatch, requested_models)
+    monkeypatch.setattr(embeddings, "_FASTEMBED_MODEL_CACHE", {})
+    cfg = Config(home=tmp_path, embedder="fastembed", vector_index="brute")
+
+    first = make_embedder(cfg)
+    second = make_embedder(cfg)
+    other = embeddings.embedder_from_name("fastembed:BAAI/bge-base-en-v1.5")
+
+    assert first is not second
+    assert first._model is second._model
+    assert other._model is not first._model
+    assert requested_models.count("BAAI/bge-small-en-v1.5") == 1
+    assert requested_models.count("BAAI/bge-base-en-v1.5") == 1

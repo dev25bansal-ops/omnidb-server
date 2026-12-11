@@ -159,3 +159,9 @@ impact-per-effort. Check items off as they land; note the commit.
   8 harness tests; full suite 938 passed. Backlog P0-P3 now fully checked
   except maintainer-gated items (registry publish, PyPI upload, awesome-mcp
   PRs) and the fastembed reruns.
+- 2026-12-11 — fastembed model reuse (loop tick 17): opening many stores in
+  one process (benchmarks, batch jobs) no longer rebuilds the ONNX model per
+  store. `embeddings.py` caches one `TextEmbedding` per model name per
+  process (lock-guarded); `_load_fastembed` fast-paths on a cache hit.
+  Pinned by test_fastembed_model_is_loaded_once_per_process; embedder
+  identity suite green.
