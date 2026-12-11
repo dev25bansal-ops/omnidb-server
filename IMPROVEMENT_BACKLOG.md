@@ -414,3 +414,23 @@ impact-per-effort. Check items off as they land; note the commit.
   (10 passed, ruff clean). Same failure class as the earlier
   platform-wording pin loosening. Held commits: `c31b3fe` + this fix +
   this entry — pushed together, fresh CI run expected green.
+- [x] **Tick 49 (2026-12-12) — round 13 + boundary sweep verified.**
+  Import round 13 (`f3b1fa4` pins, `4e0bdb3` fix): close()-racing-flush
+  raw ProgrammingError (round-12 gate exempted flush by name) and
+  read-only diagnostic store recall/query writing to the mode=ro
+  connection (AUDIT-I02 violation) — both fixed: gate exemption removed
+  (nesting still admits close→flush), `_persist_index`/`checkpoint`
+  no-op when closed, `_query_log_enabled` forced off for read-only,
+  `run_recall(read_only=...)` threads store state (scope note accepted:
+  store-only swallow would mask real writable-store errors). Serve-http
+  sweep (`b7624b3` pins +302/+40/+24, `de8712d` fixes): config finite-
+  float gate (NaN/inf/huge-int direct construction), entities non-str
+  StoreError, recall exact-int k, scoring `_finite_number` (bool/str/
+  NaN/inf rejected, Decimal admitted, lazy import avoids store↔recall↔
+  scoring cycle). Main-session verified: hardening 158 passed, sweep
+  files all pass, ruff clean. Re-tasked: serve-http → process-level
+  concurrency (server.py/cli.py, new test_process_concurrency.py);
+  import → round 14 index/threading probes (same-id update races,
+  reembed∥recall, consolidate∥writes, hnsw persist∥close). Held:
+  `f3b1fa4`, `4e0bdb3`, `b7624b3`, `de8712d` — push when CI 48898367847
+  completes green (monitor `bg4b6n117`).
