@@ -284,3 +284,13 @@ impact-per-effort. Check items off as they land; note the commit.
   matrix completes — batch pushes from now on. In flight: server.py
   MCP exception-escape audit (serve-http), round-6 read-path sweep
   (import).
+- 2026-12-12 — read-path ids + MCP boundary verified (loop ticks 31-32):
+  related()/query(graph_from) reject non-integer ids (`0390d79`+
+  `cbe275d`, import round 6); MCP handler boundary audit found no
+  escape — FastMCP's ToolError wrap preserves OMN codes on both
+  transports, pinned in test_stdio_conformance (`92379c0`, serve-http).
+  CI 48879632337's only failure was the db-is-directory message pin
+  (sqlite wording differs per platform); loosened to the exit-2
+  contract (`7a4958a`). Batch `03c5368..7a4958a` pushed together;
+  run 48881408939 in flight. In flight: HTTP transport escape audit
+  (serve-http), numeric-param sweep (import round 7).
