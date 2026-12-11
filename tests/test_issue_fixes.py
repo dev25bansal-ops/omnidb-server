@@ -189,6 +189,31 @@ def test_update_memory_reindexes_content(store):
     assert exc.value.code == "OMN-021"
 
 
+def test_update_memory_on_hnsw_backend_reindexes(tmp_path):
+    """HnswlibIndex.update membership must not use `in` on the hnswlib
+    Index (not a container in this build — TypeError on every call).
+    Store-level: update_memory on an hnsw home must succeed and reindex,
+    including across a warm restart (sidecar reloaded from disk)."""
+    pytest.importorskip("hnswlib")
+    from omnidb_server.server import open_owned_store
+
+    home = tmp_path / "hnsw-home"
+    home.mkdir()
+    cfg = Config(home=home, embedder="hashing", vector_index="hnsw")
+    with open_owned_store(cfg) as st:
+        mid = st.remember("alpha initial phrase")["id"]
+        result = st.update_memory(mid, content="beta totally different words")
+        assert result["updated"] == ["content"]
+        hits = st.recall("beta totally different", k=3)
+        assert hits and hits[0]["id"] == mid
+
+    with open_owned_store(cfg) as st:  # warm restart: sidecar from disk
+        result = st.update_memory(mid, content="gamma third version here")
+        assert result["updated"] == ["content"]
+        hits = st.recall("gamma third version", k=3)
+        assert hits and hits[0]["id"] == mid
+
+
 # --- I-13: hashing embedder vectorization parity ------------------------------
 
 def test_hashing_embedder_deterministic_and_sane():
