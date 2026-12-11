@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .store import _SELECTIVE, E_CONSTRAINT, E_NOT_FOUND, E_TYPE, StoreError
 from .tenancy import DEFAULT_TENANT
+from .validation import validate_content, validate_trigger_patterns
 
 _SKILL_KINDS = ("procedural", "semantic")
 _MANIFEST = "manifest.json"
@@ -255,6 +256,33 @@ def import_skill(store, path: str | Path, overwrite: bool = False,
 
     name = manifest["name"]
     triggers = manifest.get("triggers") or []
+    # Pre-validate every line against the store's write policy BEFORE any
+    # forget/remember: import must not leave partial state when line N is
+    # refused by remember() (oversized content, over-long trigger), and an
+    # overwrite must keep the existing skill intact on a bad bundle. The
+    # checks mirror remember_many's (store.py), reusing validation.py's
+    # shared helpers so the two policies cannot drift. Kind and structure
+    # were already enforced by _parse_memory_lines; tenant is validated by
+    # the store on the write path itself.
+    for lineno, record in enumerate(memories, start=1):
+        try:
+            validate_content(record["content"], store.cfg.max_content_chars)
+        except TypeError as exc:
+            raise StoreError(
+                f"memories.jsonl line {lineno}: {exc}", E_TYPE) from exc
+        except ValueError as exc:
+            raise StoreError(
+                f"memories.jsonl line {lineno}: {exc}", E_CONSTRAINT) from exc
+        patterns = triggers if record["kind"] == "procedural" and triggers else None
+        if patterns is not None:
+            try:
+                validate_trigger_patterns(patterns)
+            except TypeError as exc:
+                raise StoreError(
+                    f"memories.jsonl line {lineno}: {exc}", E_TYPE) from exc
+            except ValueError as exc:
+                raise StoreError(
+                    f"memories.jsonl line {lineno}: {exc}", E_CONSTRAINT) from exc
     existing = _skill_rows(store, name, tenant=tenant)
     if existing and not overwrite:
         raise StoreError(f"skill '{name}' already imported", E_CONSTRAINT)
