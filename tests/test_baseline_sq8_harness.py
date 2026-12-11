@@ -162,31 +162,74 @@ def test_recall_is_unchanged_by_the_float32_widening(baseline):
 def test_hoisting_the_widening_is_faster(baseline):
     """Sanity check that the hoist does what it claims.
 
-    A loose 1.5x bar on a small corpus: the win is proportional to corpus size,
-    so at n=20k it is much smaller than at the 100k cell the gate measures.
-    The load-bearing assertion is the static check above; this only confirms
-    the cast is genuinely costly, which is what justifies moving it.
+    Deterministic proxy first, timing second — never timing alone. CI run
+    48859530236 failed the old single-shot wall-clock version (0.023s vs
+    0.029s): on a shared runner the two arms differ by less than scheduling
+    noise at this corpus size, so a one-shot ratio is a coin flip there even
+    though the hoist is sound (the load-bearing assertions are the static
+    checks above; this test only confirms the cast is genuinely costly).
+
+    The work counter: numpy allocates a fresh 20k x 128 int32 array (~10 MB)
+    on every per-query cast, so the per-query arm's peak traced allocation
+    exceeds the hoisted arm's (which allocates only each query's 20k-vector
+    result) by a wide, machine-independent margin. `tracemalloc` counts
+    bytes, not seconds, so scheduler jitter cannot move it.
+
+    The timing arm is kept as a warm median-of-N with a wide margin: the
+    cast is ~2/3 of the per-query arm's work locally (cast arm ~69% of
+    per-query time; hoisted ~3.5x faster), but the margin is set at 1.25x —
+    not the old 1.5x — because on a slower or busier runner the matmul share
+    grows relative to the cast and the true ratio shrinks toward 1. A median
+    over interleaved repetitions absorbs outliers a single shot cannot.
     """
+    import statistics
     import time
+    import tracemalloc
 
     n, dim, nq = 20_000, 128, 20
     data = baseline.make_dataset(n, dim)
     queries = baseline.make_dataset(nq, dim, seed=99)
     quantized, scale = baseline.sq8_quantize(data)
     q_int = np.clip(np.round(queries / scale), -127, 127).astype(np.int32)
-
-    t0 = time.perf_counter()
-    for qi in range(nq):
-        _ = quantized.astype(np.int32) @ q_int[qi]
-    per_query_s = time.perf_counter() - t0
-
     wide = quantized.astype(np.int32)
-    t0 = time.perf_counter()
-    for qi in range(nq):
-        _ = wide @ q_int[qi]
-    hoisted_s = time.perf_counter() - t0
 
-    assert hoisted_s * 1.5 < per_query_s, (
+    def per_query_arm():
+        return [quantized.astype(np.int32) @ q_int[qi] for qi in range(nq)]
+
+    def hoisted_arm():
+        return [wide @ q_int[qi] for qi in range(nq)]
+
+    def peak_bytes(fn):
+        tracemalloc.start()
+        try:
+            fn()
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    per_query_peak = peak_bytes(per_query_arm)
+    hoisted_peak = peak_bytes(hoisted_arm)
+    assert per_query_peak > 5 * hoisted_peak, (
+        f"per-query widening should allocate a full corpus copy per query "
+        f"(peak {per_query_peak / 1e6:.1f} MB vs hoisted "
+        f"{hoisted_peak / 1e6:.2f} MB)"
+    )
+
+    def median_seconds(fn, reps=5):
+        samples = []
+        for _ in range(reps):
+            t0 = time.perf_counter()
+            fn()
+            samples.append(time.perf_counter() - t0)
+        return statistics.median(samples)
+
+    # Interleave warmups so neither arm eats cold-cache / first-touch cost.
+    per_query_arm()
+    hoisted_arm()
+    per_query_s = median_seconds(per_query_arm)
+    hoisted_s = median_seconds(hoisted_arm)
+
+    assert hoisted_s * 1.25 < per_query_s, (
         f"hoisting the widening gave no meaningful win "
-        f"({per_query_s:.3f}s -> {hoisted_s:.3f}s)"
+        f"(median {per_query_s:.3f}s -> {hoisted_s:.3f}s)"
     )
