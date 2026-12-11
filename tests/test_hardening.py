@@ -634,3 +634,59 @@ def test_config_direct_construction_accepts_valid_values(tmp_path):
     assert cfg.k_fetch == 12
     assert cfg.half_life_hours == 24
     assert Config(home=tmp_path).k_fetch == 50
+
+
+# --- query text must be a string at the store entry points ---------------------
+
+
+@pytest.mark.parametrize("bad", [42, ["x"], None, b"x", {"a": 1}],
+                         ids=["int", "list", "none", "bytes", "dict"])
+def test_recall_rejects_non_string_query(store, bad):
+    """recall(query=...) must be a string.
+
+    The value flowed into the embedder/FTS text path, leaking raw
+    AttributeError ('int' object has no attribute 'lower') or TypeError
+    (bytes) outside the StoreError taxonomy. Validated at the store
+    entry point, mirroring search()'s sql check; run_recall internals
+    are deliberately untouched.
+    """
+    store.remember("query text probe row")
+    with pytest.raises(StoreError) as raised:
+        store.recall(bad)
+    assert raised.value.code == "OMN-002"
+    assert "query" in str(raised.value)
+
+
+@pytest.mark.parametrize("call", [
+    lambda st: st.query(text=42),
+    lambda st: st.query(text=["x"]),
+    lambda st: st.query(text=b"x"),
+    lambda st: st.query(semantic=42),
+    lambda st: st.query({"text": 42}),
+    lambda st: st.query({"semantic": 42}),
+    lambda st: st.query({"text": "query text probe", "semantic": 42}),
+], ids=["kw-text-int", "kw-text-list", "kw-text-bytes", "kw-semantic-int",
+        "spec-text-int", "spec-semantic-int", "spec-text-ok-semantic-int"])
+def test_query_rejects_non_string_text(store, call):
+    """query(text=/semantic=...) must be strings when supplied.
+
+    str() silently coerced 42/list/bytes/dict into the string "42" etc.
+    and ran a real search over the repr — a wrong answer, not an error.
+    None stays the absent-form (empty-spec OMN-002), pinned separately.
+    """
+    store.remember("query text probe row")
+    with pytest.raises(StoreError) as raised:
+        call(store)
+    assert raised.value.code == "OMN-002"
+    assert "query" in str(raised.value)
+
+
+def test_query_text_none_keeps_empty_spec_error(store):
+    """Control: text=None/semantic=None remain the absent forms and hit
+    the existing empty-query OMN-002, not the type check."""
+    store.remember("query text probe row")
+    with pytest.raises(StoreError) as raised:
+        store.query(text=None)
+    assert raised.value.code == "OMN-002"
+    assert "at least one of" in str(raised.value)
+    assert store.recall("query text probe")
