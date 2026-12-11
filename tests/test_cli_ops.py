@@ -3,6 +3,10 @@
 Also pins the `serve-http` startup preflight (home lock -> stack build ->
 credential refusal) at the CLI level: the refusals are the security contract,
 and these tests are the only ones that exercise them through cli.main().
+
+And the `re-embed --embedder fastembed` load-failure surface: a model that
+cannot load (offline, bad HF_HOME, missing extra) must exit 2 with the
+remedy named, never a traceback.
 """
 
 import json
@@ -213,3 +217,39 @@ def test_serve_http_without_tenant_credentials_refuses_before_listener(
     fd, lock_err = _reacquire_lock(home)
     assert lock_err is None, f"home lock leaked after credential refusal: {lock_err}"
     _release_home_lock(fd)
+
+
+# --- re-embed fastembed load failure ---------------------------------------
+# cli.py re-embed branch: FastEmbedEmbedder(...) is constructed inside a
+# try/except that re-raises as EmbeddingError (naming the remedy: check
+# network / HF_HOME), and EmbeddingError is in cli.main's handled tuple, so
+# the surface is exit 2 with a one-line error — no traceback. The load
+# happens before reembed_home touches the home, so a failed load must also
+# leave no database behind.
+
+
+def test_reembed_fastembed_load_failure_exits_2_without_traceback(
+        tmp_path, monkeypatch, capsys):
+    from omnidb_server import embeddings
+
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError("synthetic load failure")
+
+    monkeypatch.setattr(embeddings.FastEmbedEmbedder, "__init__", _boom)
+
+    rc = cli.main(["re-embed", "--embedder", "fastembed", "--yes",
+                   "--home", str(home)])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "omnidb-server: error:" in err
+    assert "cannot load fastembed model" in err
+    assert "check network / HF_HOME" in err
+    assert "synthetic load failure" in err
+    assert "Traceback" not in err
+    # The target embedder is built before reembed_home opens the home, so a
+    # failed load performs no writable initialization.
+    assert not (home / "omnidb.db").exists()
