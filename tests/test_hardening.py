@@ -163,3 +163,63 @@ def test_llm_failure_does_not_consume_episodes(tmp_path, monkeypatch):
 , unscoped=True)
     assert flagged["rows"] == []  # episodes left retryable
     st.close()
+
+
+# --- remember(): caller-supplied integer fields must not coerce --------------
+
+@pytest.mark.parametrize("field,bad", [
+    ("created_ms", "123"), ("created_ms", 123.9), ("created_ms", True),
+    ("access_count", "7"), ("access_count", 7.9), ("access_count", True),
+    ("_explicit_id", "4242"), ("_explicit_id", 4242.9), ("_explicit_id", True),
+], ids=["created_ms-str", "created_ms-float", "created_ms-bool",
+        "access_count-str", "access_count-float", "access_count-bool",
+        "explicit_id-str", "explicit_id-float", "explicit_id-bool"])
+def test_remember_rejects_non_integer_numeric_fields(store, field, bad):
+    """remember() must reject non-integer created_ms / access_count /
+    _explicit_id, never coerce them.
+
+    Same silent-rewrite class as link()/supersede(): int("123") succeeds,
+    int(123.9) truncates, int(True) is 1 — so a corrupt string/float/bool
+    field is stored under the coerced value (or, for _explicit_id, the row
+    takes the coerced id) instead of failing. The batch must be
+    all-or-nothing: zero rows written.
+    """
+    with pytest.raises(StoreError) as raised:
+        store.remember("coercion probe", **{field: bad})
+    assert raised.value.code == "OMN-002"
+    assert field in str(raised.value)
+    assert "integer" in str(raised.value)
+    assert store.stats()["live"] == 0
+
+
+def test_remember_many_rejects_bad_field_and_writes_nothing(store):
+    """A bad numeric field in any batch item rejects the whole batch —
+    validation runs before the embed/insert phase, so the good first item
+    must not land either."""
+    with pytest.raises(StoreError) as raised:
+        store.remember_many([
+            {"content": "batch good"},
+            {"content": "batch bad", "access_count": True},
+        ])
+    assert raised.value.code == "OMN-002"
+    assert store.stats()["live"] == 0
+
+
+def test_remember_integer_fields_accept_exact_ints(store):
+    """Control: exact ints — including the falsy 0 — are stored verbatim,
+    and omitted created_ms still defaults to now."""
+    explicit = store.remember("explicit control", created_ms=123,
+                              access_count=7, _explicit_id=4242)
+    assert explicit["id"] == 4242
+    row = store.get(4242)
+    assert row["created_ms"] == 123
+    assert row["access_count"] == 7
+
+    zeroed = store.remember("zero control", created_ms=0, access_count=0)
+    zrow = store.get(zeroed["id"])
+    assert zrow["created_ms"] == 0
+    assert zrow["access_count"] == 0
+
+    defaulted = store.remember("default control")
+    assert store.get(defaulted["id"])["created_ms"] > 0
+    assert store.get(defaulted["id"])["access_count"] == 0
