@@ -173,3 +173,127 @@ def test_malformed_export_validated_before_any_write(tmp_path):
     assert bad.value.code == "OMN-005"
     assert dst.stats()["live"] == 0
     dst.close()
+
+
+_GOOD_FIRST = {"type": "memory", "id": 1, "kind": "semantic",
+               "content": "first row"}
+
+
+@pytest.mark.parametrize("bad_line, needle", [
+    ('{"type": "memory", "id": 2,', "line 2: invalid JSON"),
+    (json.dumps({"type": "memory", "content": "no id"}),
+     "line 2: memory record needs an id and string content"),
+    (json.dumps({"type": "memory", "id": 2}),
+     "line 2: memory record needs an id and string content"),
+    (json.dumps({"type": "memory", "id": 2, "content": 42}),
+     "line 2: memory record needs an id and string content"),
+    (json.dumps({"type": "memory", "id": 2, "content": "x",
+                 "kind": "bogus"}),
+     "line 2: unknown kind"),
+    (json.dumps({"type": "memory", "id": 2, "content": "x",
+                 "metadata": ["not", "an", "object"]}),
+     "line 2: metadata must be an object"),
+    (json.dumps({"type": "memory", "id": 2, "content": "x",
+                 "trigger_patterns": "not-a-list"}),
+     "line 2: trigger_patterns must be a list"),
+    (json.dumps({"type": "memory", "id": "two", "content": "x"}),
+     "line 2: memory id must be an integer"),
+    (json.dumps({"type": "memory", "id": "2", "content": "x"}),
+     "line 2: memory id must be an integer"),
+    (json.dumps({"type": "memory", "id": 2.5, "content": "x"}),
+     "line 2: memory id must be an integer"),
+    (json.dumps({"type": "memory", "id": True, "content": "x"}),
+     "line 2: memory id must be an integer"),
+    (json.dumps({"type": "widget", "id": 2, "content": "x"}),
+     'line 2: record must carry "type": "memory" or "edge"'),
+    (json.dumps({"id": 2, "content": "x"}),
+     'line 2: record must carry "type": "memory" or "edge"'),
+    ("[1, 2, 3]", 'line 2: record must carry "type": "memory" or "edge"'),
+], ids=["invalid-json", "missing-id", "missing-content",
+        "non-string-content", "unknown-kind", "non-object-metadata",
+        "non-list-trigger-patterns", "non-numeric-id", "string-id",
+        "float-id", "bool-id", "unknown-type", "missing-type",
+        "non-object-line"])
+def test_import_malformed_memory_line_rejected_before_any_write(
+        tmp_path, bad_line, needle):
+    dump = tmp_path / "bad.jsonl"
+    dump.write_text(json.dumps(_GOOD_FIRST) + "\n" + bad_line + "\n",
+                    encoding="utf-8")
+    dst = make_store(tmp_path / "dst")
+    with pytest.raises(StoreError) as raised:
+        import_jsonl(dst, dump)
+    assert needle in str(raised.value)
+    assert raised.value.code == "OMN-002"
+    # line 1 is valid, but validation precedes every write, so it lands nowhere
+    assert dst.stats()["live"] == 0
+    dst.close()
+
+
+@pytest.mark.parametrize("bad_edge, needle", [
+    ({"type": "edge", "src": 1, "dst": 2},
+     "line 3: edge record needs src, dst and label"),
+    ({"type": "edge", "src": 1, "label": "related"},
+     "line 3: edge record needs src, dst and label"),
+    ({"type": "edge", "src": "one", "dst": 2, "label": "related"},
+     "line 3: edge endpoint must be an integer"),
+    ({"type": "edge", "src": "1", "dst": 2, "label": "related"},
+     "line 3: edge endpoint must be an integer"),
+    ({"type": "edge", "src": 1, "dst": 2.5, "label": "related"},
+     "line 3: edge endpoint must be an integer"),
+    ({"type": "edge", "src": True, "dst": 2, "label": "related"},
+     "line 3: edge endpoint must be an integer"),
+], ids=["missing-label", "missing-dst", "non-numeric-src", "string-src",
+        "float-dst", "bool-src"])
+def test_import_malformed_edge_line_rejected_before_any_write(
+        tmp_path, bad_edge, needle):
+    dump = tmp_path / "bad.jsonl"
+    second = {"type": "memory", "id": 2, "kind": "semantic",
+              "content": "second row"}
+    lines = [json.dumps(_GOOD_FIRST), json.dumps(second),
+             json.dumps(bad_edge)]
+    dump.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    dst = make_store(tmp_path / "dst")
+    with pytest.raises(StoreError) as raised:
+        import_jsonl(dst, dump)
+    assert needle in str(raised.value)
+    assert raised.value.code == "OMN-002"
+    assert dst.stats()["live"] == 0
+    assert dst.stats()["edges"] == 0
+    dst.close()
+
+
+def test_import_missing_file_raises_not_found(tmp_path):
+    dst = make_store(tmp_path / "dst")
+    with pytest.raises(StoreError) as raised:
+        import_jsonl(dst, tmp_path / "does-not-exist.jsonl")
+    assert raised.value.code == "OMN-021"
+    assert dst.stats()["live"] == 0
+    dst.close()
+
+
+@pytest.mark.parametrize("body", ["", "\n", "   \n\n\t\n"],
+                         ids=["empty", "one-blank-line", "whitespace-only"])
+def test_import_empty_or_blank_file_is_a_no_op(tmp_path, body):
+    dump = tmp_path / "empty.jsonl"
+    dump.write_text(body, encoding="utf-8")
+    dst = make_store(tmp_path / "dst")
+    result = import_jsonl(dst, dump)
+    assert result == {"memories": 0, "edges": 0, "path": str(dump)}
+    assert dst.stats()["live"] == 0
+    dst.close()
+
+
+def test_import_skips_blank_lines_between_records(tmp_path):
+    second = {"type": "memory", "id": 2, "kind": "semantic",
+              "content": "second row"}
+    edge = {"type": "edge", "src": 1, "dst": 2, "label": "related"}
+    lines = ["", json.dumps(_GOOD_FIRST), "   ", json.dumps(second),
+             json.dumps(edge), ""]
+    dump = tmp_path / "dump.jsonl"
+    dump.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    dst = make_store(tmp_path / "dst")
+    result = import_jsonl(dst, dump)
+    assert result["memories"] == 2
+    assert result["edges"] == 1
+    assert dst.stats()["live"] == 2
+    dst.close()
