@@ -51,8 +51,10 @@ impact-per-effort. Check items off as they land; note the commit.
       needs a reader LLM and is out of scope for the harness)
 - [ ] ANN benchmark refresh: hnswlib vs USearch vs sqlite-vec at 100k+
       (bench/baseline.py extension)
-- [ ] PyPI publish checklist (0.1.3 is installable per README claim;
-      verify the wheel actually exists upstream)
+- [x] PyPI publish checklist (0.1.3 in repo; upstream verified 2026-12-11 =
+      0.1.2) — docs/pypi-release-checklist.md: clean build + twine check +
+      wheel inspection (entry point, URLs, mcp-name token) + clean-venv
+      install all verified; only the maintainer's `twine upload` remains
 
 ## Done log
 
@@ -130,3 +132,10 @@ impact-per-effort. Check items off as they land; note the commit.
   accuracy and not a semantic claim. Results in bench/locomo-results.md +
   bench/locomo-retrieval-results.json; dataset itself not vendored (CC-BY-NC).
   7 harness tests; dataset-free suite unaffected.
+- 2026-12-11 — P3 PyPI release checklist (loop tick 13): verified upstream
+  PyPI latest is 0.1.2 (repo is 0.1.3 -- README install command is one
+  release behind until upload). Clean-built wheel+sdist from the current
+  tree: twine check PASSED both, entry point/URLs/mcp-name token correct,
+  clean-venv install + CLI smoke OK. Checklist in
+  docs/pypi-release-checklist.md; maintainer upload + mcp-publisher publish
+  remain (need maintainer credentials/GitHub login).
