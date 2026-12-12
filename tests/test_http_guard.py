@@ -189,3 +189,51 @@ def test_config_rejects_invalid_http_guard_values(tmp_path, monkeypatch,
     monkeypatch.setenv(env_name, env_value)
     with pytest.raises(ConfigError):
         Config.load(tmp_path)
+
+
+# --- tick-51 re-sweep: response-started-before-overflow -------------------
+# The streamed-cap path answers 413 itself once the counted body crosses
+# the cap. If the wrapped app has ALREADY sent http.response.start (a
+# streaming app that answers before draining the body), the guard must
+# not emit a second response.start: ASGI forbids it, and on a real
+# socket the client sees a corrupt exchange. Pinned against a stub app
+# that starts its response mid-body; the read-first shape (FastMCP's
+# actual pattern, and the shape above) already answers a clean 413.
+
+async def _early_start_app(scope, receive, send):
+    await receive()
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b"partial",
+                "more_body": True})
+    await receive()  # crosses the cap inside the guard
+    await send({"type": "http.response.body", "body": b"tail"})
+
+
+def test_streamed_overflow_after_response_started_sends_one_response():
+    guard = HttpGuard(_early_start_app, _registry(), max_body_bytes=150,
+                      tenant_per_minute=0, ip_per_minute=0)
+    pieces = [b"x" * 100, b"y" * 100]
+
+    async def receive():
+        if pieces:
+            piece = pieces.pop(0)
+            return {"type": "http.request", "body": piece,
+                    "more_body": bool(pieces)}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    sent: list[dict] = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "method": "POST", "path": "/mcp",
+             "headers": [(b"host", b"localhost")],
+             "client": ("203.0.113.1", 5000)}
+    asyncio.run(guard(scope, receive, send))
+
+    starts = [m for m in sent if m["type"] == "http.response.start"]
+    assert len(starts) == 1, sent  # never a second response.start
+    assert starts[0]["status"] == 200  # the app's own response stands
+    body = b"".join(m.get("body", b"") for m in sent
+                    if m["type"] == "http.response.body")
+    assert b"request body too large" not in body  # no 413 spliced after

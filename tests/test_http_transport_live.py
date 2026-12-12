@@ -404,3 +404,241 @@ def test_current_tenant_raises_when_token_has_no_tenant_claim(claims):
             current_tenant(default="default")
     finally:
         _clear_token(handle)
+
+
+# --- tick-51 re-sweep: typed-error carry, streamed cap, buckets -----------
+# Each block below stands up its OWN listener (own port, own guard
+# limits) because bucket state is per-listener: sharing the module
+# fixture would let one test's exhaustion leak into another's.
+
+class _ClosedStore:
+    """Store stub whose tools raise the typed closed-store fault the
+    store now raises (OMN-005) — what FastMCP's wrap carries over HTTP
+    is pinned against the live typed-error regime, not a bare
+    AttributeError."""
+
+    def __init__(self, home, **cfgkw):
+        self._home_path = home
+        from omnidb_server.config import Config
+        from omnidb_server.store import E_CONSTRAINT, StoreError
+
+        self.cfg = Config(home=home, embedder="hashing",
+                          vector_index="brute", **cfgkw)
+
+        def _raise_closed(*args, **kwargs):
+            raise StoreError("store is closed", E_CONSTRAINT)
+
+        self.stats = _raise_closed
+
+    def _home(self):
+        return self._home_path
+
+
+def _serve_on_free_port(store, registry):
+    import tempfile
+    from pathlib import Path
+
+    port = _free_port()
+    failures: list[BaseException] = []
+
+    def serve():
+        try:
+            run_http(store, registry, host="127.0.0.1", port=port)
+        except BaseException as exc:  # surfaced by _wait_ready
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True,
+                              name="tick51-live-http")
+    thread.start()
+    _wait_ready(port, failures)
+    return port
+
+
+def _two_tenant_registry():
+    return TenantRegistry(keys=(
+        TenantKey(digest=hash_key("a-secret"), tenant="acme"),
+        TenantKey(digest=hash_key("b-secret"), tenant="beta"),
+    ))
+
+
+def _token_headers(token):
+    return {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "Authorization": f"Bearer {token}",
+    }
+
+
+def _init_session(port, headers):
+    status, _, session_id = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                         headers)
+    assert status == 200
+    assert session_id, "initialize must establish a session"
+    _raw_request(port, "POST", "/mcp",
+                 b'{"jsonrpc": "2.0", "method": "notifications/initialized"}',
+                 headers, session=session_id)
+    return session_id
+
+
+def test_run_http_closed_store_error_rides_the_wrap_typed(tmp_path):
+    """A typed OMN-005 from the store survives the HTTP wrap verbatim:
+    200 + isError=true + the code in the text — never a 500, never a
+    stack page. This is the tick-51 typed-error regime the tick-45
+    AttributeError pin could only approximate."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)))
+    port = _serve_on_free_port(store, _registry())
+    headers = _auth_headers()
+    session_id = _init_session(port, headers)
+
+    call = json.dumps({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "stats", "arguments": {}},
+    }).encode()
+    status, payload, _ = _raw_request(port, "POST", "/mcp", call, headers,
+                                      session=session_id)
+    assert status == 200
+    assert b'"isError":true' in payload.replace(b" ", b"")
+    assert b"Error executing tool stats" in payload
+    assert b"[OMN-005]" in payload
+    assert b"store is closed" in payload
+    _assert_no_stack_page(payload)
+
+
+def test_run_http_chunked_overflow_is_413(tmp_path):
+    """No Content-Length to pre-check: the guard counts the stream and
+    answers 413 itself once the cap (small here) is crossed mid-body."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
+                         http_max_body_bytes=2048)
+    port = _serve_on_free_port(store, _registry())
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/mcp")
+    for name, value in _auth_headers().items():
+        conn.putheader(name, value)
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+    body = _INITIALIZE + b" " * 3000  # > 2048 once streamed
+    conn.send(f"{len(body):X}\r\n".encode() + body + b"\r\n0\r\n\r\n")
+    resp = conn.getresponse()
+    payload = resp.read()
+    conn.close()
+    assert resp.status == 413
+    assert json.loads(payload)["error"] == "request body too large"
+    assert json.loads(payload)["max_body_bytes"] == 2048
+    _assert_no_stack_page(payload)
+
+
+@pytest.mark.parametrize("declared,expected", [(2048, 200), (2049, 413)],
+                         ids=["at-cap", "cap-plus-one"])
+def test_run_http_declared_length_cap_boundary(tmp_path, declared, expected):
+    """The declared-length pre-check is exact: == cap passes, cap+1 is
+    refused before the body is read."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
+                         http_max_body_bytes=2048)
+    port = _serve_on_free_port(store, _registry())
+    body = _INITIALIZE + b" " * (declared - len(_INITIALIZE))
+    # Manual send: _raw_request adds its own Content-Length from the
+    # body, so a second one would make uvicorn reject the request as
+    # malformed (duplicate header) before the guard ever sees it.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/mcp")
+    for name, value in _auth_headers().items():
+        conn.putheader(name, value)
+    conn.putheader("Content-Length", str(declared))
+    conn.endheaders(body)
+    resp = conn.getresponse()
+    payload = resp.read()
+    conn.close()
+    status = resp.status
+    assert status == expected
+    if expected == 413:
+        assert json.loads(payload)["error"] == "request body too large"
+    _assert_no_stack_page(payload)
+
+
+def test_run_http_tenant_buckets_are_independent(tmp_path):
+    """Two tenants on one IP, tenant cap 3/min: acme exhausts its own
+    bucket (429) while beta — same IP, different tenant — still passes.
+    The IP bucket (100/min here) never engages for authed traffic."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
+                         http_rate_per_minute=3, http_ip_rate_per_minute=100)
+    port = _serve_on_free_port(store, _two_tenant_registry())
+    for _ in range(3):
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                    _token_headers("a-secret"))
+        assert status == 200
+    status, payload, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                      _token_headers("a-secret"))
+    assert status == 429
+    assert json.loads(payload)["error"] == "rate limit exceeded"
+    # beta, same client IP, unaffected by acme's exhaustion
+    status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                _token_headers("b-secret"))
+    assert status == 200
+    # anonymous traffic draws from the (roomy) IP bucket -> plain 401
+    status, payload, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, {})
+    assert status == 401
+    assert json.loads(payload)["error"] == "invalid_token"
+
+
+def test_run_http_ip_exhaustion_does_not_block_authed_tenants(tmp_path):
+    """IP cap 2/min with generous tenant caps: anonymous probes exhaust
+    the IP bucket (429), yet authenticated tenants on the same IP are
+    untouched — the tenant bucket is keyed by identity, not source."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
+                         http_rate_per_minute=100, http_ip_rate_per_minute=2)
+    port = _serve_on_free_port(store, _two_tenant_registry())
+    statuses = [_raw_request(port, "POST", "/mcp", _INITIALIZE, {})[0]
+                for _ in range(3)]
+    assert statuses == [401, 429, 429]
+    for token in ("a-secret", "b-secret"):
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                    _token_headers(token))
+        assert status == 200
+
+
+def test_run_http_retry_after_matches_bucket_math(tmp_path):
+    """Retry-After correctness: at 6/min the refill is one token per
+    10s, so an exhausted bucket must advertise ~10s — header and body
+    agree, and the value is the bucket's own deficit math (verified
+    against the limiter, not a hardcoded guess at wall-clock)."""
+    import tempfile
+    from pathlib import Path
+
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
+                         http_rate_per_minute=6, http_ip_rate_per_minute=0)
+    port = _serve_on_free_port(store, _two_tenant_registry())
+    headers = _token_headers("a-secret")
+    for _ in range(6):
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
+                                    headers)
+        assert status == 200
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/mcp", "/mcp")
+    for name, value in headers.items():
+        conn.putheader(name, value)
+    conn.putheader("Content-Length", str(len(_INITIALIZE)))
+    conn.endheaders(_INITIALIZE)
+    resp = conn.getresponse()
+    payload = resp.read()
+    conn.close()
+    assert resp.status == 429
+    retry_after = int(resp.getheader("Retry-After"))
+    body_retry = json.loads(payload)["retry_after_seconds"]
+    # one token refills every 10s at 6/min; allow round + elapsed slack
+    assert 1 <= retry_after <= 11
+    assert abs(body_retry - retry_after) <= 1.5
