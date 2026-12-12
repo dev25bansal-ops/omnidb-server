@@ -1327,3 +1327,81 @@ def test_outermost_flush_after_close_fails_typed_not_raw(tmp_path):
     with pytest.raises(StoreError, match="closed"):
         shock.checkpoint()
     assert _persisted_dirty_flag(home) == "0"
+
+
+# -- round 15: consolidation multi-step phases under racing writers -----------
+#
+# run_consolidation phases: episode snapshot (_episodes raw conn reads),
+# extraction (outside the store), fact writes (remember/update_memory),
+# mark phase (raw conn under locked()). Verified clean while probing:
+# marking a writer-forgotten episode no-ops safely, and a writer's metadata
+# key survives the mark's read-modify-write. The two defects pinned below:
+# (1) a writer tombstones a dedup-candidate row between the pool snapshot
+#     and the refresh -> update_memory raises OMN-021 mid-loop, abandoning
+#     the remaining facts and the mark phase; unmarked episodes then
+#     re-distill on retry, duplicating the facts already committed.
+# (2) two runs racing snapshot the same episodes before either marks ->
+#     both create the same facts (no dedup against the sibling run).
+# Both share one root cause: only the mark phase holds locked(), so the
+# snapshot->write->mark sequence interleaves with writers.
+
+def _consolidation_episodes(store, n=3, prefix="consol race"):
+    return [store.remember(f"{prefix} {i} unique{i}",
+                            kind="episodic")["id"] for i in range(n)]
+
+
+def _marked_episode_count(store):
+    return store.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE kind = 'episodic' "
+        "AND metadata LIKE '%\"consolidated\": true%'").fetchone()["c"]
+
+
+def test_consolidation_completes_when_dedup_target_vanishes(tmp_path, monkeypatch):
+    shock = make_store(tmp_path / "h-consol-vanish")
+    epi_ids = _consolidation_episodes(shock)
+    # Seed a semantic row identical to episode 0's stub fact, so the dedup
+    # pool matches it; a racing writer then tombstones it mid-run.
+    sem_id = shock.remember(
+        "consol race 0 unique0", kind="semantic")["id"]
+    real_match = consolidate._LiveSemanticCandidates.match
+
+    def vanishing_match(self, store, fact):
+        found = real_match(self, store, fact)
+        if found is not None:
+            store.forget(found)  # racing writer tombstones the candidate
+        return found  # the stale snapshot still refreshes it: the defect
+
+    monkeypatch.setattr(
+        consolidate._LiveSemanticCandidates, "match", vanishing_match)
+    report = consolidate.run_consolidation(shock, hours=1e9)
+    # The run completes: the vanished candidate degrades to a normal append
+    # (or a counted dedup-skip), remaining facts still land, episodes marked.
+    assert report["facts_created"] + report["facts_deduplicated"] >= 1
+    assert _marked_episode_count(shock) == len(epi_ids)
+    sem_rows = shock.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE kind = 'semantic' "
+        "AND deleted_ms IS NULL").fetchone()["c"]
+    assert sem_rows >= 1
+    # The writer's forget stands: consolidation neither resurrected nor
+    # refreshed the tombstoned row (get() returns tombstoned rows with
+    # deleted_ms set, so check the flag directly).
+    assert shock.get(sem_id)["deleted_ms"] is not None
+    shock.close()
+
+
+def test_concurrent_consolidation_runs_do_not_duplicate_facts(tmp_path):
+    shock = make_store(tmp_path / "h-consol-double")
+    _consolidation_episodes(shock, n=5, prefix="double run")
+
+    def run_once():
+        return consolidate.run_consolidation(shock, hours=1e9)
+
+    errors = _run_concurrently([run_once, run_once])
+    assert errors == []  # collected worker errors stay empty
+    total_created = shock.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE kind = 'semantic' "
+        "AND metadata LIKE '%\"origin\": \"consolidation\"%'").fetchone()["c"]
+    # Two serialized runs: second sees episodes marked and creates nothing.
+    assert total_created == 5
+    assert _marked_episode_count(shock) == 5
+    shock.close()
