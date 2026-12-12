@@ -88,12 +88,13 @@ EQUIVALENT: dict[int, str] = {
 
 # The tokenizing assignment in fusion.fts_match_query, as one exact string, so
 # the two anchors that mutate its `[:max_terms]` cap stay byte-accurate against
-# a two-line comprehension. A stale anchor is indistinguishable from an unkilled
+# the comprehension. A stale anchor is indistinguishable from an unkilled
 # mutant to the score, and the gate fails on NOT_APPLICABLE for exactly that
-# reason — which is how the F35/F36 refactors surfaced here.
+# reason — which is how the F35/F36 refactors surfaced here. (Tick 65: the
+# tick-55 ruff-format pass collapsed this to one line and re-anchored #22 to
+# `checked_weights`; CI 48931642670's three NOT_APPLICABLEs were this rot.)
 _TOKEN_LINE = (
-    "tokens = [t for t in _TOKEN.findall(_fold(text))\n"
-    "              if t not in _STOP_WORDS]"
+    "tokens = [t for t in _TOKEN.findall(_fold(text)) if t not in _STOP_WORDS]"
 )
 
 # Each mutation: (module, description, list of (old, new) exact-text replacements).
@@ -158,8 +159,8 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
      [("def rrf(rankings: list[list[int]], k: int = 60,",
        "def rrf(rankings: list[list[int]], k: int = 1,")]),
     ("fusion", "rrf ignores the second ranking list entirely",
-     [("for ranked, weight in zip(rankings, weights):",
-       "for ranked, weight in zip(rankings[:1], weights):")]),
+     [("for ranked, weight in zip(rankings, checked_weights):",
+       "for ranked, weight in zip(rankings[:1], checked_weights):")]),
     ("graph_leg", "decay multiplication removed: walk does not discount by distance",
      [("heapq.heappush(heap, (-(key * decay), int(neighbour)))",
        "heapq.heappush(heap, (-key, int(neighbour)))")]),

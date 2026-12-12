@@ -694,3 +694,26 @@ impact-per-effort. Check items off as they land; note the commit.
   boundary (brief queued, picks up when its turn clears). Next tick
   reads the CI verdict; a red run gets diagnosed same-tick, a green
   run closes the round-15 fallout chapter.
+- [x] **Tick 65 (2026-12-12) — CI 48931642670 mutation-gate red =
+  anchor rot from the tick-55 format pass; re-anchored same-tick.**
+  The run's test matrix was still in flight at diagnosis; the
+  mutation job failed fast: #22/#35/#38 NOT_APPLICABLE (91.9% score
+  but `--fail-na` default-true in CI). Root cause: serve-http's
+  ruff-format pass in `c68a492` reflowed `fusion.py` — `#22` anchor
+  `zip(rankings, weights)` no longer exists (now `checked_weights`),
+  `#35/#38` anchored on the old two-line `_TOKEN_LINE` (now one
+  line). Main-session fix in `scripts/mutation_check.py`: #22
+  re-anchored to `checked_weights`, `_TOKEN_LINE` collapsed to the
+  one-line comprehension. Verified: static apply-check 38/38;
+  full serial gate run (single, nothing concurrent by design):
+  37 killed / 1 equivalent / 0 N/A = 100.0%. Integrity note: the
+  runner's post-run checksum flagged `scoring.py`, but byte-hashes
+  match HEAD exactly — agents editing the shared tree mid-run
+  (serve-http `llm.py`, import mid-probe) tripped the hash compare;
+  no corruption landed. The never-concurrent rule stands vindicated:
+  mutation runs must be solo. Agents: import probing hnsw sidecar
+  format (`tests/test_crash_durability.py` appearing in tree);
+  serve-http live-probing `llm.py` shapes (`llm.py` edits in tree).
+  Anchor fix commits with tick 65; push rides the next batch once
+  the test matrix verdict on `2ef4c97` is read (if red, its fallouts
+  fold into the same push).
