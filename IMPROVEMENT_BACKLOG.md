@@ -603,3 +603,11 @@ impact-per-effort. Check items off as they land; note the commit.
   assigned: deterministic barrier/event sync. The hardened
   Retry-After pin (shared builder) passed everywhere — the CI-only
   400 class is closed.
+- [x] **Tick 61 (2026-12-12) — quiet tick; bench pins verified
+  failing-first.** Both agents mid-task (import: consolidation lock
+  narrowing + backup fix; serve-http: bench harness fixes in tree).
+  Serve-http's `66ae8c7` pins run from a clean HEAD archive fail as
+  designed (bogus-embedder refusal, fastembed remedy path, soak
+  unwritable output among them) — pin→defect mapping confirmed real;
+  full verification when its fix commits land. Held batch still waits
+  on import's lock fix before pushing.
