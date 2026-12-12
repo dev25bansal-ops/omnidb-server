@@ -5,6 +5,7 @@ import pytest
 from conftest import make_index, make_store
 
 import omnidb_server.consolidate as consolidate
+from omnidb_server.db import connect, get_meta
 from omnidb_server.store import StoreError
 
 
@@ -1275,3 +1276,54 @@ def test_hnsw_persist_racing_close_reopens_clean(tmp_path):
     assert hits and all("hnsw probe" in h["content"] for h in hits)
     assert reopened.stats()["live"] >= 20
     reopened.close()
+
+
+# -- clean-close regression (b9498ab) -------------------------------------------------
+#
+# Round 13's `_closed` guard in `_persist_index` also fired during close()'s
+# own flush (close sets _closed before flushing, conn still open), so every
+# clean shutdown silently skipped the persist: index_dirty stayed 1 and the
+# sidecar went stale, forcing reconciliation on the next open. The fix moved
+# the closed check to a post-acquire gate re-check keyed on entry ownership,
+# so close()'s nested flush proceeds while racing outermost ops fail typed.
+# The earlier round-13 tests asserted "fails typed" but never "close still
+# persists" — the gap that let this through. These pins cover both sides.
+
+def _persisted_dirty_flag(home):
+    conn = connect(home)
+    try:
+        return get_meta(conn, "index_dirty")
+    finally:
+        conn.close()
+
+
+def test_clean_close_persists_and_clears_dirty_flag(tmp_path):
+    home = tmp_path / "h-close-persists"
+    shock = make_store(home)
+    shock.remember("the deploy key is case sensitive")
+    assert _persisted_dirty_flag(home) == "1"  # dirty until a flush persists
+    shock.close()  # clean shutdown: close()'s own flush must run
+    assert _persisted_dirty_flag(home) == "0"
+
+    reopened = make_store(home)
+    assert _persisted_dirty_flag(home) == "0"  # no reconciliation needed
+    hits = reopened.recall("deploy key")
+    assert [h["id"] for h in hits] == [1]
+    reopened.close()
+    assert _persisted_dirty_flag(home) == "0"
+
+
+def test_outermost_flush_after_close_fails_typed_not_raw(tmp_path):
+    # The other half of b9498ab: a bare outermost flush()/checkpoint() that
+    # arrives after close must fail typed (post-acquire re-check), never hit
+    # the dead connection raw — and the persisted state stays clean.
+    home = tmp_path / "h-flush-after-close"
+    shock = make_store(home)
+    shock.remember("flush-after-close probe")
+    shock.close()
+    assert _persisted_dirty_flag(home) == "0"
+    with pytest.raises(StoreError, match="closed"):
+        shock.flush()
+    with pytest.raises(StoreError, match="closed"):
+        shock.checkpoint()
+    assert _persisted_dirty_flag(home) == "0"
