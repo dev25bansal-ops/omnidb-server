@@ -261,7 +261,7 @@ def test_consolidation_validates_llm_output(tmp_path, monkeypatch):
     from omnidb_server.embeddings import HashingEmbedder
 
     cfg = Config(home=tmp_path, embedder="hashing", vector_index="brute",
-                 llm_base_url="http://llm.local/v1", llm_model="m")
+                 llm_base_url="https://llm.example/v1", llm_model="m")
     conn = dbmod.connect(tmp_path)
     st = MemoryStore(conn, HashingEmbedder(),
                      make_index(tmp_path, "brute", 512), cfg)

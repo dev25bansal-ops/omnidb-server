@@ -151,7 +151,7 @@ def test_dedup_works_within_a_tenant_and_never_crosses(tmp_path):
 def test_the_llm_transcript_never_carries_another_tenant(tmp_path, monkeypatch):
     """The exfiltration path: whatever the scan is fenced to is what a
     third-party LLM endpoint receives. This is A6/G6."""
-    st = make_store(tmp_path, llm_base_url="http://llm.local/v1",
+    st = make_store(tmp_path, llm_base_url="https://llm.example/v1",
                     llm_model="test-model")
     _episodes(st, TENANT, 3, "acme-episode")
     _episodes(st, OTHER, 3, "globex-payroll")

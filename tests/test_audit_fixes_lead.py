@@ -219,7 +219,7 @@ def test_oversized_query_skips_trigger_matching(store):
 def test_consolidation_provenance_and_scope(tmp_path, monkeypatch):
     import omnidb_server.consolidate as consolidate
 
-    st = make_store(tmp_path, llm_base_url="http://llm.local/v1",
+    st = make_store(tmp_path, llm_base_url="https://llm.example/v1",
                     llm_model="m", consolidation_chunk_episodes=2)
     for i in range(4):
         st.remember(f"episode {i} detail", kind="episodic", agent_id="alice")

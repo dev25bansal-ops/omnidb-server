@@ -113,7 +113,7 @@ def _seed_episodes(st, n):
 
 def _llm_store(tmp_path, **extra):
     cfg = Config(home=tmp_path, embedder="hashing", vector_index="brute",
-                 llm_base_url="http://llm.local/v1", llm_model="m", **extra)
+                 llm_base_url="https://llm.example/v1", llm_model="m", **extra)
     conn = dbmod.connect(tmp_path)
     return MemoryStore(conn, HashingEmbedder(),
                        make_index(tmp_path, "brute", 512), cfg)

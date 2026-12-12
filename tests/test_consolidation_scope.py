@@ -10,7 +10,7 @@ import omnidb_server.consolidate as consolidate
 def test_llm_consolidation_keeps_facts_in_source_agent_scope(tmp_path, monkeypatch):
     st = make_store(
         tmp_path,
-        llm_base_url="http://llm.local/v1",
+        llm_base_url="https://llm.example/v1",
         llm_model="m",
         consolidation_chunk_episodes=2,
     )

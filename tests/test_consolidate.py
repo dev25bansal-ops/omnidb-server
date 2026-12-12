@@ -42,7 +42,7 @@ def test_stub_consolidation_idempotent(tmp_path):
 
 def test_llm_consolidation_path(tmp_path, monkeypatch):
     clock = {"t": 1_700_000_000.0}
-    cfg_kwargs = dict(llm_base_url="http://llm.local/v1", llm_model="test-model")
+    cfg_kwargs = dict(llm_base_url="https://llm.example/v1", llm_model="test-model")
     from omnidb_server import db as dbmod
     from omnidb_server.config import Config
     from omnidb_server.embeddings import HashingEmbedder

@@ -375,7 +375,7 @@ def test_content_cap_and_type_raise_typed(store):
 def test_consolidation_marks_origin_and_honors_confidence_floor(tmp_path, monkeypatch):
     import json as _json
 
-    cfg_kwargs = dict(llm_base_url="http://llm.local/v1", llm_model="m",
+    cfg_kwargs = dict(llm_base_url="https://llm.example/v1", llm_model="m",
                       consolidation_min_confidence=0.5)
     from omnidb_server import db as dbmod
     from omnidb_server.embeddings import HashingEmbedder
