@@ -48,7 +48,7 @@ def _validate_texts(texts) -> list[str]:
         if not isinstance(text, str):
             raise EmbeddingError(
                 f"encode texts must be strings, got {type(text).__name__}")
-    return texts
+    return list(texts)
 
 
 @lru_cache(maxsize=1 << 20)

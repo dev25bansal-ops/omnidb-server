@@ -173,6 +173,14 @@ def _commit_or_rollback(conn: sqlite3.Connection, exc: sqlite3.Error) -> StoreEr
     return StoreError(f"write failed: {exc}", code)
 
 
+def _lock_owned_by_caller(store) -> bool:
+    """True when the calling thread already holds the store's op lock
+    (nesting depth >= 1). ``RLock._is_owned`` is a CPython private with no
+    typeshed stub, so the probe lives here on an untyped receiver rather
+    than minting a ``type: ignore`` at every call site (gate + checkpoint)."""
+    return bool(store._op_lock._is_owned())
+
+
 def _serialized(method):
     """Run a store operation under the store-wide reentrant lock.
 
@@ -201,7 +209,7 @@ def _serialized(method):
         # an operation already admitted and must not trip it. A thread
         # that was blocked on the lock while close() ran arrives at depth
         # 0 after _closed is set and is refused typed.
-        owns = self._op_lock._is_owned()
+        owns = _lock_owned_by_caller(self)
         if (getattr(method, "__name__", None) != "close"
                 and not owns
                 and getattr(self, "_closed", False)):
@@ -607,7 +615,7 @@ class MemoryStore:
 
     def checkpoint(self) -> None:
         """PASSIVE WAL checkpoint; tolerated when a concurrent reader blocks it."""
-        owns = self._op_lock._is_owned()
+        owns = _lock_owned_by_caller(self)
         with self._op_lock:
             # Bare (not @_serialized): same post-acquire closed re-check as
             # the gate. A nested checkpoint under flush() during close()
