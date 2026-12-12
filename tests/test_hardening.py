@@ -144,7 +144,7 @@ def test_llm_failure_does_not_consume_episodes(tmp_path, monkeypatch):
     
 
     cfg = Config(home=tmp_path, embedder="hashing", vector_index="brute",
-                 llm_base_url="http://llm.local/v1", llm_model="m")
+                 llm_base_url="https://llm.example/v1", llm_model="m")
     conn = dbmod.connect(tmp_path)
     st = MemoryStore(conn, HashingEmbedder(),
                      make_index(tmp_path, "brute", 512), cfg)
@@ -1555,7 +1555,16 @@ def test_purge_racing_recall_and_writes_no_resurrection(tmp_path):
         for _ in range(30):
             hits = shock.recall("victim doomed", k=20)
             with lock:
-                seen_victims.extend(h["id"] for h in hits if h["id"] in victims)
+                # Content check, NOT id membership: after purge hard-deletes
+                # the victims, the racing writer's fresh rows REUSE freed
+                # ids (SQLite reissues them — see the reopen comment below),
+                # so an id-only check false-positives on live fresh rows
+                # (macOS CI: id 38 served 30/30 times as a fresh write).
+                # A resurrection is a victim CONTENT row being served.
+                seen_victims.extend(
+                    h["id"] for h in hits
+                    if h["id"] in victims and str(h.get("content", "")).startswith("victim ")
+                )
 
     def writer():
         for i in range(15):
