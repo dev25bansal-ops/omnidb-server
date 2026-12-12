@@ -198,6 +198,32 @@ def _raw_request(port, method, path, body=None, headers=None, raw_headers=(), se
     return resp.status, payload, session_id
 
 
+def _raw_request_with_headers(port, method, path, body=None, headers=None, raw_headers=(), session=None):
+    """_raw_request plus response headers (Retry-After lives there).
+
+    Same construction path as _raw_request — every live pin builds its
+    request the same way, so a version-specific transport quirk can
+    only ever break one place (and CI 48903324944 showed a hand-built
+    variant doing exactly that)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest(method, path)
+    for name, value in (headers or {}).items():
+        conn.putheader(name, value)
+    for name, value in raw_headers:
+        conn.putheader(name, value)
+    if session is not None:
+        conn.putheader("Mcp-Session-Id", session)
+    if body is not None:
+        conn.putheader("Content-Length", str(len(body)))
+    conn.endheaders(body)
+    resp = conn.getresponse()
+    payload = resp.read()
+    resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+    session_id = resp.getheader("Mcp-Session-Id")
+    conn.close()
+    return resp.status, payload, session_id, resp_headers
+
+
 def _auth_headers():
     return {
         "Content-Type": "application/json",
@@ -626,17 +652,9 @@ def test_run_http_retry_after_matches_bucket_math(tmp_path):
     for _ in range(6):
         status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, headers)
         assert status == 200
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    conn.putrequest("POST", "/mcp", "/mcp")
-    for name, value in headers.items():
-        conn.putheader(name, value)
-    conn.putheader("Content-Length", str(len(_INITIALIZE)))
-    conn.endheaders(_INITIALIZE)
-    resp = conn.getresponse()
-    payload = resp.read()
-    conn.close()
-    assert resp.status == 429
-    retry_after = int(resp.getheader("Retry-After"))
+    status, payload, _, resp_headers = _raw_request_with_headers(port, "POST", "/mcp", _INITIALIZE, headers)
+    assert status == 429, f"status={status} body={payload[:300]!r}"
+    retry_after = int(resp_headers["retry-after"])
     body_retry = json.loads(payload)["retry_after_seconds"]
     # one token refills every 10s at 6/min; allow round + elapsed slack
     assert 1 <= retry_after <= 11
