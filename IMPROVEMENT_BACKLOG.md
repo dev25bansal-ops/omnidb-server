@@ -660,3 +660,21 @@ impact-per-effort. Check items off as they land; note the commit.
   section updated (was tick-47 build at `5920340`). Held batch now 12
   commits over `8bc6bcd` once this tick commits; still unpushed
   pending import's lock narrowing.
+- [x] **Tick 64b (2026-12-12) — both re-tasked agents landed their
+  pin/fix commits mid-tick; serve-http internals verified; import
+  lock narrowing still in flight.** Serve-http: `c82521e` pins
+  (49 failed / 49 passed pre-fix) + `c68a492` fixes — `apply_reranker`
+  output-shape validation (typed OMN-002, chained), `fusion.rrf`
+  finite/typed weight+k gates (closes NaN poisoning, k=-1
+  ZeroDivisionError, k=-60 silent inversion), `fts_match_query`
+  non-str typed refusal; `tenant_schema.py` pinned as controls,
+  untouched. Main-session verified: diff reviewed, internals +
+  scoring_hardening + unified_retrieval_contract green, ruff +
+  format clean. Re-tasked → `llm.py` config-resolution boundary
+  (last un-probed server module; brief queued behind its running
+  turn). Import: `601c917` de-flake verified (5/5 main-session
+  re-runs, tests-only); the `consolidate.py` three-phase lock
+  narrowing (188 lines) is uncommitted in-tree and still being
+  tested. Held batch now 15 commits over `8bc6bcd`; push still
+  waits on the lock fix + soak green — then push all at once and
+  arm CI monitor on the new HEAD.
