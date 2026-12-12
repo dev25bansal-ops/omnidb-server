@@ -589,3 +589,17 @@ impact-per-effort. Check items off as they land; note the commit.
   appeared in tree). Test recount from clean HEAD archive: 1,490
   collected — the “1,400+ tests” floor phrasing holds, no docs edit
   needed. CI 48907237970 still in flight; held batch waits.
+- [x] **Tick 60b (2026-12-12) — CI 48907237970 mixed matrix (5 red / 4
+  green); Retry-After pin PASSES in CI.** Mutation gate green again.
+  Two failures, both from round 15: (1) `test_llm_load_soak` readers-
+  responsive — recall 0.546s vs budget: the whole-run `locked()` now
+  spans the LLM extraction call, breaking the test's explicit premise
+  (readers sail through during the round-trip) and, on the HTTP server,
+  would stall all tenants' reads behind one slow LLM. Assigned to
+  import: narrow the lock (snapshot → release for extraction →
+  re-acquire with re-validation; exactly-once enforced at the mark
+  seam). (2) `test_close_racing_flush_fails_typed` — `assert typed`
+  empty on macOS: flusher outran close (scheduler-dependent premise);
+  assigned: deterministic barrier/event sync. The hardened
+  Retry-After pin (shared builder) passed everywhere — the CI-only
+  400 class is closed.
