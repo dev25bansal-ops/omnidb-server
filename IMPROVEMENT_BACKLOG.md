@@ -557,3 +557,17 @@ impact-per-effort. Check items off as they land; note the commit.
   three roster modules, not just scoring. (Gate itself still unrun in
   this tree per the no-concurrent-mutation constraint; CI 48905792508
   judges kill rates.) Held: `7534398` + this entry pending CI.
+- [x] **Tick 58 (2026-12-12) — mutation gate PASSES 100% in CI
+  (37/37 countable killed); Retry-After pin still 400s in CI because
+  its hardening never reached that run.** CI 48905792508 on `4b3527a`:
+  mutation-gate success at 100.0% — the tick-55 anchor re-alignment is
+  vindicated end-to-end. All 9 matrix jobs failed on the single
+  Retry-After pin (400≠429); the log shows the OLD hand-built request
+  code — `90637c6` (shared builder + body in assert) was committed
+  AFTER the tick-55 push, so that run never judged the fix. Pushed the
+  held batch through `8bc6bcd` (incl. `90637c6`, import's `8998a42`
+  round-15 pins, serve-http's `8e956fa` CLI pins + `e63d233` fix);
+  monitor armed. Import's round-15 completion report verified against
+  `8998a42` (tests-only; snapshot-exclusion + reopen-convergence pins;
+  supersede-mid-run deliberately unpinned under the lock — accepted,
+  it would assert implementation not outcome).
