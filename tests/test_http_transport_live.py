@@ -21,6 +21,7 @@ codes and JSON-RPC error codes/messages, never platform-specific wording.
 contextvar: a token without the tenant claim must raise (never fall back
 to a default), and a well-formed token must resolve to its tenant.
 """
+
 from __future__ import annotations
 
 import http.client
@@ -67,8 +68,7 @@ def _wait_ready(port: int, failures: list, timeout: float = 15.0) -> None:
 
 
 def _registry() -> TenantRegistry:
-    return TenantRegistry(keys=(
-        TenantKey(digest=hash_key("acme-secret"), tenant="acme"),))
+    return TenantRegistry(keys=(TenantKey(digest=hash_key("acme-secret"), tenant="acme"),))
 
 
 class _StoreStub:
@@ -130,16 +130,18 @@ def _post(port, body: bytes, *, token=None, timeout=10.0):
     return resp.status, payload
 
 
-_INITIALIZE = json.dumps({
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-03-26",
-        "capabilities": {},
-        "clientInfo": {"name": "transport-smoke", "version": "0"},
-    },
-}).encode()
+_INITIALIZE = json.dumps(
+    {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "transport-smoke", "version": "0"},
+        },
+    }
+).encode()
 
 
 def test_run_http_authenticated_initialize_succeeds(live_http):
@@ -177,8 +179,7 @@ def test_run_http_oversized_body_is_413(live_http):
 # server exactly as a hostile client would send them.
 
 
-def _raw_request(port, method, path, body=None, headers=None,
-                 raw_headers=(), session=None):
+def _raw_request(port, method, path, body=None, headers=None, raw_headers=(), session=None):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.putrequest(method, path)
     for name, value in (headers or {}).items():
@@ -216,8 +217,7 @@ def _assert_no_stack_page(payload):
 
 
 def test_run_http_malformed_json_is_structured_parse_error(live_http):
-    status, payload, _ = _raw_request(
-        live_http, "POST", "/mcp", b"{not json", _auth_headers())
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", b"{not json", _auth_headers())
     assert status == 400
     error = _json_rpc_error(payload)
     assert error["code"] == -32700
@@ -226,39 +226,42 @@ def test_run_http_malformed_json_is_structured_parse_error(live_http):
 
 
 def test_run_http_empty_body_is_structured_parse_error(live_http):
-    status, payload, _ = _raw_request(
-        live_http, "POST", "/mcp", b"", _auth_headers())
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", b"", _auth_headers())
     assert status == 400
     assert _json_rpc_error(payload)["code"] == -32700
     _assert_no_stack_page(payload)
 
 
-@pytest.mark.parametrize("content_type", [
-    "application/x-www-form-urlencoded", "text/plain", None,
-])
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "application/x-www-form-urlencoded",
+        "text/plain",
+        None,
+    ],
+)
 def test_run_http_wrong_or_missing_content_type_is_400(live_http, content_type):
     headers = _auth_headers()
     if content_type is None:
         del headers["Content-Type"]
     else:
         headers["Content-Type"] = content_type
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE,
-                                      headers)
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE, headers)
     assert status == 400
     assert payload == b"Invalid Content-Type header"
     _assert_no_stack_page(payload)
 
 
-@pytest.mark.parametrize("headers", [
-    # No Accept at all, and an Accept that cannot carry the transport.
-    {"Authorization": "Bearer acme-secret",
-     "Content-Type": "application/json"},
-    {"Authorization": "Bearer acme-secret",
-     "Content-Type": "application/json", "Accept": "text/html"},
-])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        # No Accept at all, and an Accept that cannot carry the transport.
+        {"Authorization": "Bearer acme-secret", "Content-Type": "application/json"},
+        {"Authorization": "Bearer acme-secret", "Content-Type": "application/json", "Accept": "text/html"},
+    ],
+)
 def test_run_http_missing_or_wrong_accept_is_406(live_http, headers):
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE,
-                                      headers)
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE, headers)
     assert status == 406
     error = _json_rpc_error(payload)
     assert error["code"] == -32600
@@ -272,24 +275,26 @@ def test_run_http_non_numeric_content_length_is_400(live_http):
     # HTTP parser rejects the malformed request first — either way the
     # contract is a structured 4xx, never a hang or a stack page.
     status, payload, _ = _raw_request(
-        live_http, "POST", "/mcp", None, _auth_headers(),
-        raw_headers=[("Content-Length", "abc")])
+        live_http, "POST", "/mcp", None, _auth_headers(), raw_headers=[("Content-Length", "abc")]
+    )
     assert status == 400
     _assert_no_stack_page(payload)
 
 
-@pytest.mark.parametrize("authorization,expected", [
-    ("bearer acme-secret", 200),        # scheme is case-insensitive (RFC 9110)
-    ("Beareracme-secret", 401),         # no separator: not a bearer credential
-    ("Basic acme-secret", 401),         # wrong scheme
-    ("Bearer ", 401),                   # empty token
-    ("Bearer acme-secret extra", 401),  # token with trailing junk ≠ the key
-])
+@pytest.mark.parametrize(
+    "authorization,expected",
+    [
+        ("bearer acme-secret", 200),  # scheme is case-insensitive (RFC 9110)
+        ("Beareracme-secret", 401),  # no separator: not a bearer credential
+        ("Basic acme-secret", 401),  # wrong scheme
+        ("Bearer ", 401),  # empty token
+        ("Bearer acme-secret extra", 401),  # token with trailing junk ≠ the key
+    ],
+)
 def test_run_http_auth_header_edges(live_http, authorization, expected):
     headers = _auth_headers()
     headers["Authorization"] = authorization
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE,
-                                      headers)
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", _INITIALIZE, headers)
     assert status == expected
     if expected == 401:
         assert json.loads(payload)["error"] == "invalid_token"
@@ -298,8 +303,7 @@ def test_run_http_auth_header_edges(live_http, authorization, expected):
 
 @pytest.mark.parametrize("method", ["GET", "DELETE"])
 def test_run_http_wrong_method_without_session_is_400(live_http, method):
-    status, payload, _ = _raw_request(live_http, method, "/mcp", None,
-                                      _auth_headers())
+    status, payload, _ = _raw_request(live_http, method, "/mcp", None, _auth_headers())
     assert status == 400
     error = _json_rpc_error(payload)
     assert error["code"] == -32600
@@ -308,17 +312,14 @@ def test_run_http_wrong_method_without_session_is_400(live_http, method):
 
 
 def test_run_http_unknown_path_is_404(live_http):
-    status, payload, _ = _raw_request(
-        live_http, "POST", "/nope", _INITIALIZE, _auth_headers())
+    status, payload, _ = _raw_request(live_http, "POST", "/nope", _INITIALIZE, _auth_headers())
     assert status == 404
     _assert_no_stack_page(payload)
 
 
 @pytest.mark.parametrize("body", [b"[1,2,3]", b'{"jsonrpc": "2.0", "id": 9}'])
-def test_run_http_malformed_json_rpc_is_structured_validation_error(
-        live_http, body):
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", body,
-                                      _auth_headers())
+def test_run_http_malformed_json_rpc_is_structured_validation_error(live_http, body):
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", body, _auth_headers())
     assert status == 400
     error = _json_rpc_error(payload)
     assert error["code"] == -32602
@@ -334,30 +335,40 @@ def test_run_http_tool_errors_inside_session_are_isError_results(live_http):
     fault. It must still surface as a structured tool error carrying the
     cause, per the stdio boundary pinned in test_stdio_conformance.py.
     """
-    _, _, session_id = _raw_request(live_http, "POST", "/mcp", _INITIALIZE,
-                                    _auth_headers())
+    _, _, session_id = _raw_request(live_http, "POST", "/mcp", _INITIALIZE, _auth_headers())
     assert session_id, "initialize must establish a session"
-    _raw_request(live_http, "POST", "/mcp",
-                 b'{"jsonrpc": "2.0", "method": "notifications/initialized"}',
-                 _auth_headers(), session=session_id)
+    _raw_request(
+        live_http,
+        "POST",
+        "/mcp",
+        b'{"jsonrpc": "2.0", "method": "notifications/initialized"}',
+        _auth_headers(),
+        session=session_id,
+    )
 
-    call = json.dumps({
-        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-        "params": {"name": "stats", "arguments": {}},
-    }).encode()
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", call,
-                                      _auth_headers(), session=session_id)
+    call = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "stats", "arguments": {}},
+        }
+    ).encode()
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", call, _auth_headers(), session=session_id)
     assert status == 200
     assert b'"isError":true' in payload.replace(b" ", b"")
     assert b"Error executing tool stats" in payload
     _assert_no_stack_page(payload)
 
-    unknown = json.dumps({
-        "jsonrpc": "2.0", "id": 8, "method": "tools/call",
-        "params": {"name": "nope_tool", "arguments": {}},
-    }).encode()
-    status, payload, _ = _raw_request(live_http, "POST", "/mcp", unknown,
-                                      _auth_headers(), session=session_id)
+    unknown = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {"name": "nope_tool", "arguments": {}},
+        }
+    ).encode()
+    status, payload, _ = _raw_request(live_http, "POST", "/mcp", unknown, _auth_headers(), session=session_id)
     assert status == 200
     assert b'"isError":true' in payload.replace(b" ", b"")
     assert b"Unknown tool" in payload
@@ -392,8 +403,7 @@ def test_current_tenant_resolves_claim_from_token():
         _clear_token(handle)
 
 
-@pytest.mark.parametrize("claims", [None, {}, {"other": "acme"},
-                                    {_TENANT_CLAIM: ""}])
+@pytest.mark.parametrize("claims", [None, {}, {"other": "acme"}, {_TENANT_CLAIM: ""}])
 def test_current_tenant_raises_when_token_has_no_tenant_claim(claims):
     """Authenticated-but-claimless must raise, even if a default is offered."""
     handle = _set_token(claims)
@@ -411,6 +421,7 @@ def test_current_tenant_raises_when_token_has_no_tenant_claim(claims):
 # limits) because bucket state is per-listener: sharing the module
 # fixture would let one test's exhaustion leak into another's.
 
+
 class _ClosedStore:
     """Store stub whose tools raise the typed closed-store fault the
     store now raises (OMN-005) — what FastMCP's wrap carries over HTTP
@@ -422,8 +433,7 @@ class _ClosedStore:
         from omnidb_server.config import Config
         from omnidb_server.store import E_CONSTRAINT, StoreError
 
-        self.cfg = Config(home=home, embedder="hashing",
-                          vector_index="brute", **cfgkw)
+        self.cfg = Config(home=home, embedder="hashing", vector_index="brute", **cfgkw)
 
         def _raise_closed(*args, **kwargs):
             raise StoreError("store is closed", E_CONSTRAINT)
@@ -435,8 +445,6 @@ class _ClosedStore:
 
 
 def _serve_on_free_port(store, registry):
-    import tempfile
-    from pathlib import Path
 
     port = _free_port()
     failures: list[BaseException] = []
@@ -447,18 +455,19 @@ def _serve_on_free_port(store, registry):
         except BaseException as exc:  # surfaced by _wait_ready
             failures.append(exc)
 
-    thread = threading.Thread(target=serve, daemon=True,
-                              name="tick51-live-http")
+    thread = threading.Thread(target=serve, daemon=True, name="tick51-live-http")
     thread.start()
     _wait_ready(port, failures)
     return port
 
 
 def _two_tenant_registry():
-    return TenantRegistry(keys=(
-        TenantKey(digest=hash_key("a-secret"), tenant="acme"),
-        TenantKey(digest=hash_key("b-secret"), tenant="beta"),
-    ))
+    return TenantRegistry(
+        keys=(
+            TenantKey(digest=hash_key("a-secret"), tenant="acme"),
+            TenantKey(digest=hash_key("b-secret"), tenant="beta"),
+        )
+    )
 
 
 def _token_headers(token):
@@ -470,13 +479,12 @@ def _token_headers(token):
 
 
 def _init_session(port, headers):
-    status, _, session_id = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                         headers)
+    status, _, session_id = _raw_request(port, "POST", "/mcp", _INITIALIZE, headers)
     assert status == 200
     assert session_id, "initialize must establish a session"
-    _raw_request(port, "POST", "/mcp",
-                 b'{"jsonrpc": "2.0", "method": "notifications/initialized"}',
-                 headers, session=session_id)
+    _raw_request(
+        port, "POST", "/mcp", b'{"jsonrpc": "2.0", "method": "notifications/initialized"}', headers, session=session_id
+    )
     return session_id
 
 
@@ -493,12 +501,15 @@ def test_run_http_closed_store_error_rides_the_wrap_typed(tmp_path):
     headers = _auth_headers()
     session_id = _init_session(port, headers)
 
-    call = json.dumps({
-        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-        "params": {"name": "stats", "arguments": {}},
-    }).encode()
-    status, payload, _ = _raw_request(port, "POST", "/mcp", call, headers,
-                                      session=session_id)
+    call = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "stats", "arguments": {}},
+        }
+    ).encode()
+    status, payload, _ = _raw_request(port, "POST", "/mcp", call, headers, session=session_id)
     assert status == 200
     assert b'"isError":true' in payload.replace(b" ", b"")
     assert b"Error executing tool stats" in payload
@@ -513,8 +524,7 @@ def test_run_http_chunked_overflow_is_413(tmp_path):
     import tempfile
     from pathlib import Path
 
-    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
-                         http_max_body_bytes=2048)
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)), http_max_body_bytes=2048)
     port = _serve_on_free_port(store, _registry())
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.putrequest("POST", "/mcp")
@@ -533,16 +543,14 @@ def test_run_http_chunked_overflow_is_413(tmp_path):
     _assert_no_stack_page(payload)
 
 
-@pytest.mark.parametrize("declared,expected", [(2048, 200), (2049, 413)],
-                         ids=["at-cap", "cap-plus-one"])
+@pytest.mark.parametrize("declared,expected", [(2048, 200), (2049, 413)], ids=["at-cap", "cap-plus-one"])
 def test_run_http_declared_length_cap_boundary(tmp_path, declared, expected):
     """The declared-length pre-check is exact: == cap passes, cap+1 is
     refused before the body is read."""
     import tempfile
     from pathlib import Path
 
-    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
-                         http_max_body_bytes=2048)
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)), http_max_body_bytes=2048)
     port = _serve_on_free_port(store, _registry())
     body = _INITIALIZE + b" " * (declared - len(_INITIALIZE))
     # Manual send: _raw_request adds its own Content-Length from the
@@ -571,20 +579,16 @@ def test_run_http_tenant_buckets_are_independent(tmp_path):
     import tempfile
     from pathlib import Path
 
-    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
-                         http_rate_per_minute=3, http_ip_rate_per_minute=100)
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)), http_rate_per_minute=3, http_ip_rate_per_minute=100)
     port = _serve_on_free_port(store, _two_tenant_registry())
     for _ in range(3):
-        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                    _token_headers("a-secret"))
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, _token_headers("a-secret"))
         assert status == 200
-    status, payload, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                      _token_headers("a-secret"))
+    status, payload, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, _token_headers("a-secret"))
     assert status == 429
     assert json.loads(payload)["error"] == "rate limit exceeded"
     # beta, same client IP, unaffected by acme's exhaustion
-    status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                _token_headers("b-secret"))
+    status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, _token_headers("b-secret"))
     assert status == 200
     # anonymous traffic draws from the (roomy) IP bucket -> plain 401
     status, payload, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, {})
@@ -599,15 +603,12 @@ def test_run_http_ip_exhaustion_does_not_block_authed_tenants(tmp_path):
     import tempfile
     from pathlib import Path
 
-    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
-                         http_rate_per_minute=100, http_ip_rate_per_minute=2)
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)), http_rate_per_minute=100, http_ip_rate_per_minute=2)
     port = _serve_on_free_port(store, _two_tenant_registry())
-    statuses = [_raw_request(port, "POST", "/mcp", _INITIALIZE, {})[0]
-                for _ in range(3)]
+    statuses = [_raw_request(port, "POST", "/mcp", _INITIALIZE, {})[0] for _ in range(3)]
     assert statuses == [401, 429, 429]
     for token in ("a-secret", "b-secret"):
-        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                    _token_headers(token))
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, _token_headers(token))
         assert status == 200
 
 
@@ -619,13 +620,11 @@ def test_run_http_retry_after_matches_bucket_math(tmp_path):
     import tempfile
     from pathlib import Path
 
-    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)),
-                         http_rate_per_minute=6, http_ip_rate_per_minute=0)
+    store = _ClosedStore(Path(tempfile.mkdtemp(dir=tmp_path)), http_rate_per_minute=6, http_ip_rate_per_minute=0)
     port = _serve_on_free_port(store, _two_tenant_registry())
     headers = _token_headers("a-secret")
     for _ in range(6):
-        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE,
-                                    headers)
+        status, _, _ = _raw_request(port, "POST", "/mcp", _INITIALIZE, headers)
         assert status == 200
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.putrequest("POST", "/mcp", "/mcp")

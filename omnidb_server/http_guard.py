@@ -34,6 +34,7 @@ it never grants access (a request it passes still faces the token verifier),
 and a 429/413 reveals nothing about credential validity beyond what an
 unauthenticated probe already learns.
 """
+
 from __future__ import annotations
 
 import time
@@ -106,18 +107,19 @@ def _client_ip(scope: dict) -> str:
     return "unknown"
 
 
-async def _send_json(send: Callable[[dict], Awaitable[None]], status: int,
-                     payload: dict,
-                     extra_headers: list[tuple[str, str]] | None = None) -> None:
+async def _send_json(
+    send: Callable[[dict], Awaitable[None]],
+    status: int,
+    payload: dict,
+    extra_headers: list[tuple[str, str]] | None = None,
+) -> None:
     import json as _json
 
     body = _json.dumps(payload).encode("utf-8")
-    headers = [(b"content-type", b"application/json"),
-               (b"content-length", str(len(body)).encode("ascii"))]
+    headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode("ascii"))]
     for name, value in extra_headers or []:
         headers.append((name.encode("latin-1"), value.encode("latin-1")))
-    await send({"type": "http.response.start", "status": status,
-                "headers": headers})
+    await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
 
@@ -131,10 +133,9 @@ class HttpGuard:
     the guard adds limits, it does not add an auth path.
     """
 
-    def __init__(self, app: Any, registry: TenantRegistry, *,
-                 max_body_bytes: int,
-                 tenant_per_minute: float,
-                 ip_per_minute: float) -> None:
+    def __init__(
+        self, app: Any, registry: TenantRegistry, *, max_body_bytes: int, tenant_per_minute: float, ip_per_minute: float
+    ) -> None:
         self.app = app
         self.registry = registry
         self.max_body_bytes = int(max_body_bytes)
@@ -146,8 +147,7 @@ class HttpGuard:
             await self.app(scope, receive, send)
             return
 
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1")
-                   for k, v in scope.get("headers", [])}
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
 
         # 1. Declared-size cap: reject before reading a single byte.
         declared = headers.get("content-length")
@@ -157,10 +157,14 @@ class HttpGuard:
             except ValueError:
                 declared_len = -1
             if declared_len > self.max_body_bytes or declared_len < 0:
-                await _send_json(send, 413, {
-                    "error": "request body too large",
-                    "max_body_bytes": self.max_body_bytes,
-                })
+                await _send_json(
+                    send,
+                    413,
+                    {
+                        "error": "request body too large",
+                        "max_body_bytes": self.max_body_bytes,
+                    },
+                )
                 return
 
         # 2/3. Rate limit: tenant bucket when the token resolves, else IP.
@@ -174,13 +178,17 @@ class HttpGuard:
         if tenant is not None:
             allowed, retry_after = self.tenant_limiter.allow(f"tenant:{tenant}")
         else:
-            allowed, retry_after = self.ip_limiter.allow(
-                f"ip:{_client_ip(scope)}")
+            allowed, retry_after = self.ip_limiter.allow(f"ip:{_client_ip(scope)}")
         if not allowed:
-            await _send_json(send, 429, {
-                "error": "rate limit exceeded",
-                "retry_after_seconds": round(retry_after, 3),
-            }, extra_headers=[("Retry-After", str(max(1, round(retry_after))))])
+            await _send_json(
+                send,
+                429,
+                {
+                    "error": "rate limit exceeded",
+                    "retry_after_seconds": round(retry_after, 3),
+                },
+                extra_headers=[("Retry-After", str(max(1, round(retry_after))))],
+            )
             return
 
         # Streaming cap: count body bytes as they arrive (chunked uploads
@@ -189,9 +197,20 @@ class HttpGuard:
         # rewriting a response the app already started would corrupt the
         # exchange, and the app must not see a truncated body either, so
         # further receives hand it an empty terminal message.
+        #
+        # "Already started" matters (tick 51): an app that sends
+        # http.response.start before draining the body (a streaming
+        # responder) has committed the status line. Emitting our 413 after
+        # it would put a SECOND response.start on the wire — an ASGI
+        # protocol violation the client reads as a corrupt/truncated 200.
+        # So when the app started first, its response stands and ours is
+        # suppressed; the cap still protected memory (the app never saw
+        # the overflow bytes). FastMCP's read-first shape never hits this
+        # branch, which is why tick 45's audit did not see it.
         seen = 0
         cap = self.max_body_bytes
         answered = False
+        response_started = False
 
         async def counting_receive() -> dict:
             nonlocal seen, answered
@@ -208,13 +227,25 @@ class HttpGuard:
             return message
 
         async def guarding_send(message: dict) -> None:
+            nonlocal response_started
             if answered:
                 return  # the 413 below is the only response the client sees
+            if message.get("type") == "http.response.start":
+                # Only a start that reaches the client commits the status
+                # line. A start sent after `answered` is swallowed above
+                # and must NOT latch this — the read-first app does exactly
+                # that (its start arrives post-overflow, into the swallow),
+                # and the guard's own 413 is still owed in that shape.
+                response_started = True
             await send(message)
 
         await self.app(scope, counting_receive, guarding_send)
-        if answered:
-            await _send_json(send, 413, {
-                "error": "request body too large",
-                "max_body_bytes": cap,
-            })
+        if answered and not response_started:
+            await _send_json(
+                send,
+                413,
+                {
+                    "error": "request body too large",
+                    "max_body_bytes": cap,
+                },
+            )
