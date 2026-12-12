@@ -606,8 +606,10 @@ def test_consolidate_nonfinite_hours_exits_2_without_traceback(tmp_path, capsys,
     ValueError/OverflowError past cli.main's handled tuple (rc=1 +
     traceback). query-stats already gates hours finite at the store
     (store.query_stats -> _require_finite_score); consolidate must
-    refuse the same way at the CLI seam."""
-    rc = cli.main(["consolidate", "--hours", hours, "--home", str(_seeded_home)])
+    refuse the same way at the CLI seam. The `--hours=<v>` spelling
+    is used so `-inf` reaches the value parser instead of argparse's
+    option-like-token refusal (which is layer 1's own exit-2)."""
+    rc = cli.main(["consolidate", f"--hours={hours}", "--home", str(_seeded_home)])
     out, err = capsys.readouterr()
     assert rc == 2, (out, err)
     assert "omnidb-server: error:" in err
