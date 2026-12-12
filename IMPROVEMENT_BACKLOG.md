@@ -717,3 +717,20 @@ impact-per-effort. Check items off as they land; note the commit.
   Anchor fix commits with tick 65; push rides the next batch once
   the test matrix verdict on `2ef4c97` is read (if red, its fallouts
   fold into the same push).
+- [x] **Tick 65b (2026-12-12) — CI 48931642670 verdict: matrix 7/9
+  green (soak holds in CI — round 17 closed); both reds are one
+  purge-pin false positive on macOS.** `test_purge_racing_recall_
+  and_writes_no_resurrection` failed on macos-3.11 and macos-3.12
+  with `assert [38, 38, ...] == []`: the round-16 pin's racing
+  reader still checks membership by ID (`h["id"] in victims`) while
+  its reopen checks correctly use content. On macOS the writer
+  lands post-purge and SQLite reissues freed victim ids to fresh
+  rows — id 38 served 30/30 times is a live fresh-write row, not a
+  resurrection (purge hard-deletes; tombstones can't be served).
+  Test bug, not product. Diagnosis + content-based fix brief sent
+  to import (fold into round 18; `tests/test_hardening.py` only).
+  Serve-http landed `101724f` (llm pins, failing-first); its
+  `llm.py` fix is in-tree mid-work. Held batch: 3 commits
+  (`f6c206c`, `101724f`, `d048eaa`) — push waits on import's pin
+  fix + serve-http's llm fix, then bumps remote past `2ef4c97`
+  with all fallouts closed in one run.
