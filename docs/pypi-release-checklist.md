@@ -56,7 +56,8 @@ Clean-venv smoke: fresh venv + `pip install <wheel>` →
 
 ## dist/ state
 
-`dist/` (untracked) now holds the tick-47 verified build (wheel 156,996 B,
-sdist 833,553 B) copied from the scratch verification build — it matches
-HEAD `5920340` exactly. Rebuild and re-check anyway before uploading if
-HEAD has moved; never upload from `dist/` unverified.
+`dist/` (untracked) now holds the tick-64 verified build (wheel 161,080 B,
+sdist 862,538 B), rebuilt at HEAD `77345e9` and re-verified (twine PASS,
+clean-venv install + remember/recall smoke PASS). Rebuild and re-check
+anyway before uploading if HEAD has moved; never upload from `dist/`
+unverified.

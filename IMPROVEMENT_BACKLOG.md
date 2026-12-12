@@ -648,3 +648,15 @@ impact-per-effort. Check items off as they land; note the commit.
   fail CI on `test_llm_load_soak` until the lock narrowing lands and
   verifies. Push + CI monitor on the new HEAD follow immediately
   after.
+- [x] **Tick 64 (2026-12-12) — quiet tick; agents mid-task; docs +
+  dist refreshed (main session).** Both agents running (import
+  editing `test_hardening.py` for the de-flake; serve-http probing
+  rerank/fusion usages before writing pins); no new commits, nothing
+  to verify yet. Main-session work avoiding agent files: recount
+  1,530 tests collected — docs floor claims bumped 1,400+ → 1,500+
+  (README.md:31, COMPETITIVE_LANDSCAPE.md:89). `dist/` rebuilt at
+  HEAD `77345e9` (wheel 161,080 B, sdist 862,538 B), twine PASS,
+  clean-venv install + remember/recall smoke PASS; checklist dist
+  section updated (was tick-47 build at `5920340`). Held batch now 12
+  commits over `8bc6bcd` once this tick commits; still unpushed
+  pending import's lock narrowing.

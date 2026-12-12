@@ -86,7 +86,7 @@ until the maintainer-gated PyPI upload and MCP Registry publish land.
    torn writes, and interrupted re-embeds — verified live (delete a
    tenant sidecar, reopen, recall still finds the row). Most Tier-2
    competitors document no equivalent.
-4. **Measured, gated engineering.** 1,400+ tests, branch coverage ≥80%
+4. **Measured, gated engineering.** 1,500+ tests, branch coverage ≥80%
    enforced in CI, a 38-mutant mutation gate at 100% over
    non-equivalent mutants, and a pre-registered 660-contrast held-out
    study (query-disjoint split frozen before any model ran, Holm
