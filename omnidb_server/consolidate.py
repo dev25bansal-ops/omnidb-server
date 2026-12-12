@@ -189,27 +189,10 @@ class _LiveSemanticCandidates:
         return self._ids[top] if float(sims[top]) >= _DEDUP_COSINE else None
 
 
-def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = False,
-                      tenant: str = DEFAULT_TENANT) -> dict:
-    """Distill recent episodic memories into semantic ones.
-
-    Without an LLM configured this runs the offline stub (verbatim copies).
-    WITH one configured, extraction runs one call per chunk of
-    `consolidation_chunk_episodes` (E-12): a failed chunk is reported and its
-    episodes stay unmarked (retryable) while the other chunks still commit.
-    `dry_run=True` runs the full pipeline — sanitize, budget, extraction,
-    validation, dedup matching — and reports what it *would* write without
-    touching the store.
-
-    Every row this touches is fenced to `tenant`: the episodes it reads, the
-    semantic rows it dedups against, the facts it writes, and the episodes it
-    marks as consumed. Without that fence a consolidation run would distil one
-    tenant's episodes into another's store, dedup one tenant's facts against
-    another's, and mark another tenant's rows consumed. It also means the
-    transcript sent to a configured LLM contains one tenant's data only.
-    """
-    t0 = time.perf_counter()
-    cutoff_ms = int((store.now_fn() - hours * 3600) * 1000)
+def _consolidation_snapshot(store, cutoff_ms: int,
+                            tenant: str = DEFAULT_TENANT) -> tuple[list, int, dict]:
+    """Phase 1 (under locked): episode selection + budget-fit, and the
+    report skeleton. Caller holds the lock (raw conn reads)."""
     episodes, episodes_skipped = _fit_episode_budget(
         _episodes(store, cutoff_ms, tenant=tenant)[:500])
     # Always-on shape (J-12): every report carries the same keys, even
@@ -219,13 +202,20 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
               "facts_dropped": 0, "facts_deduplicated": 0,
               "llm_used": False, "episode_ids": [], "code": None,
               "llm_error": None, "chunks_total": 0, "chunks_failed": 0,
-              "chunk_errors": [], "dry_run": bool(dry_run),
+              "chunk_errors": [], "dry_run": False,
               "would_create": 0, "would_deduplicate": 0,
               "took_ms": 0.0}
-    report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
-    if len(episodes) < 3:
-        return report
+    return episodes, episodes_skipped, report
 
+
+def _consolidation_extract(store, episodes: list, report: dict
+                           ) -> tuple[list, list[int], bool] | None:
+    """Phase 2 (UNLOCKED): LLM extraction over the snapshot -- pure work,
+    no store access, so readers sail through a slow round-trip (the
+    test_llm_load_soak responsiveness premise). The offline stub also
+    runs here (pure). Returns (raw_facts, consumed_source_ids,
+    llm_configured), or None when every chunk failed (report already
+    carries OMN-013; caller returns it)."""
     resolved_base, resolved_model = resolve_llm_config(store.cfg)
     llm_configured = resolved_base is not None and resolved_model is not None
     consumed_source_ids: list[int] = []
@@ -275,8 +265,7 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
             # every chunk failed: nothing consumed, report the failure
             report["code"] = "OMN-013"
             report["llm_error"] = chunk_errors[0]
-            report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
-            return report
+            return None
     else:
         # offline stub: verbatim copies, 1:1 with the episode list; AUDIT-I11
         # each fact's provenance is exactly its own episode and its scope.
@@ -285,7 +274,65 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
              e.get("agent_id"), frozenset({e.get("agent_id")}))
             for e in episodes
         ]
+    return raw_facts, consumed_source_ids, llm_configured
 
+
+def _still_consumable(store, episode_ids: list[int],
+                      tenant: str = DEFAULT_TENANT) -> set[int]:
+    """Phase-3 re-validation (under locked): which snapshotted episodes are
+    still live AND unconsumed. A racing run may have consumed (marked)
+    one, a writer may have tombstoned/superseded it -- either way this run
+    must skip it: never double-consume, never distill a row that is no
+    longer current."""
+    if not episode_ids:
+        return set()
+    ph = ",".join("?" * len(episode_ids))
+    rows = store.conn.execute(
+        "SELECT id, metadata FROM memories WHERE id IN (%s) "
+        "AND tenant_id = ? AND deleted_ms IS NULL AND superseded_by IS NULL" % ph,
+        (*episode_ids, tenant),
+    ).fetchall()
+    live = set()
+    for row in rows:
+        try:
+            metadata = json.loads(row["metadata"])
+        except (TypeError, ValueError):
+            metadata = {}
+        if not metadata.get("consolidated"):
+            live.add(int(row["id"]))
+    return live
+
+
+def _run_consolidation_write_phase(store, episodes: list, raw_facts: list,
+                                   consumed_source_ids: list[int],
+                                   llm_configured: bool, report: dict,
+                                   dry_run: bool,
+                                   tenant: str = DEFAULT_TENANT) -> dict:
+    """Phase 3 (under locked): re-validate the snapshot against live rows,
+    then write facts and mark consumed episodes. Caller holds the lock.
+
+    Dedup pool decision (round 17): pools are snapshotted HERE, at write
+    time, not during phase 1 -- a candidate created mid-extraction by a
+    racing run must dedup-hit instead of duplicating, and a re-snapshot
+    under this lock is race-free by construction. (The in-run sibling
+    exclusion still holds: pools freeze before this run's own writes.)
+    The round-15 E_NOT_FOUND fallthrough stays for a candidate tombstoned
+    by a writer between pool snapshot and refresh -- unreachable while
+    this phase holds the lock against in-process writers, kept for the
+    day the lock scope changes again.
+
+    Round-17 re-validation (the extraction gap this run cannot hold the
+    lock across): a fact whose producing episodes are no longer all
+    consumable (consumed by a racing run, tombstoned, superseded) is
+    SKIPPED and counted dropped -- never written, never marked. This is
+    what makes two racing runs exactly-once at the mark seam: whichever
+    write phase acquires the lock first consumes; the other's facts for
+    the same episodes all skip here. dry_run re-validates the same way
+    (read-only check, reports the same would_* numbers)."""
+    # Re-validate first: every fact source id must still be consumable.
+    consumable = _still_consumable(
+        store, sorted({eid for _o, srcs, _a, _s in raw_facts for eid in srcs}),
+        tenant=tenant)
     created = 0
     dropped = 0
     deduplicated = 0
@@ -302,6 +349,13 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
     facts = raw_facts[:_MAX_FACTS_PER_RUN]
     for obj, fact_source_ids, fact_agent, fact_source_agents in facts:
         if fact_source_agents != frozenset({fact_agent}):
+            dropped += 1
+            continue
+        if not set(fact_source_ids) <= consumable:
+            # Consumed/tombstoned/superseded mid-extraction (round-17
+            # re-validation): skip -- a sibling run already distilled
+            # this episode, or it is no longer current. Counting dropped
+            # (not created) keeps facts_created honest.
             dropped += 1
             continue
         validated = _valid_fact(obj)
@@ -333,7 +387,7 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
                 # mid-loop -- earlier facts are already committed and the
                 # episodes never get marked, so a retry would re-create
                 # them as duplicates. Fall through to the append path
-                # instead (fallthrough flag below); other errors propagate.
+                # instead (fallthrough); other errors propagate.
                 try:
                     store.update_memory(
                         existing_id, content=fact,
@@ -379,34 +433,68 @@ def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = Fals
             # stub facts are 1:1 with the episode list in order, so exactly
             # the first len(facts) episodes were consumed
             consumed_ids = [e["id"] for e in episodes[:len(facts)]]
-        report["episode_ids"] = consumed_ids
-        if not dry_run:
+        # Mark set = consumed ∩ still-consumable (round-17): episodes a
+        # racing run already consumed keep THEIR mark; this run must not
+        # claim them. (consumable was computed under this same lock
+        # before any write, so the intersection is exact.)
+        consumed_set = set(consumed_ids) & consumable
+        report["episode_ids"] = sorted(consumed_set)
+        if not dry_run and consumed_set:
             # the mark phase writes on conn directly: hold the store lock so
             # a concurrent search's authorizer cannot deny the UPDATE (BUG-02)
-            # (nested under the run's own locked() below: RLock, no-op)
+            # (nested under phase 3's locked(): RLock, no-op)
             with store.locked():
-                _mark_consolidated(store, consumed_ids, tenant=tenant)
-    report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+                _mark_consolidated(store, sorted(consumed_set), tenant=tenant)
     return report
 
 
 def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
                       tenant: str = DEFAULT_TENANT) -> dict:
-    """Distill recent episodic memories into semantic ones (see
-    ``_run_consolidation_unlocked`` for the pipeline).
+    """Distill recent episodic memories into semantic ones.
 
-    The whole run is serialized under ``store.locked()`` (reentrant): the
-    episode snapshot, dedup pool snapshot, fact writes, and mark phase are
-    one pure sequence no writer can interleave with. Without this, two runs
-    racing snapshot the same episodes before either marks and both create
-    the same facts, and a racing forget of a dedup candidate aborted the
-    run mid-loop (OMN-021) leaving committed facts unmarked for duplicate
-    re-distillation on retry. The LLM extraction call runs under the lock
-    too: consolidation is a background batch job, and serializing it
-    against writers is the documented cost of the compound-operation
-    contract locked() exists for. ``dry_run`` takes the same lock — it
-    reads conn directly, so its snapshot must not race a writer either.
+    Lock contract (round 17, narrow-lock): the run is three phases with
+    the store lock held only where the store is touched.
+
+    1. Snapshot (locked): episode selection + budget-fit on raw conn.
+       The >=3 fresh-episode gate applies here, unchanged.
+    2. Extraction (UNLOCKED): the LLM round-trips (and the offline stub)
+       run on the snapshot with NO store access -- a slow LLM must not
+       stall readers on other threads/tenants (the test_llm_load_soak
+       responsiveness premise).
+    3. Write (locked): re-validate every produced fact's source episodes
+       against live rows (still live, still unconsumed -- skip + count
+       dropped otherwise), snapshot the dedup pools NOW (not in phase 1:
+       a candidate created mid-extraction by a racing run must dedup-hit,
+       not duplicate; the round-15 E_NOT_FOUND fallthrough covers a
+       candidate tombstoned between pool snapshot and refresh), write
+       facts, and mark exactly the consumed-and-still-consumable set.
+
+    Exactly-once under racing runs follows from phases 1+3 both holding
+    the lock with re-validation between them: whichever write phase
+    lands first consumes; the other's facts for the same episodes skip
+    at re-validation. Both acquisitions use locked(refuse_closed=True):
+    a run (or its write phase) blocked while close() completed fails
+    typed OMN-005 instead of touching the dead conn. Nested callers
+    (already holding the lock) proceed. ``dry_run`` takes the same
+    narrow locks (its reads are raw-conn too) and writes nothing.
     """
+    t0 = time.perf_counter()
     with store.locked(refuse_closed=True):
-        return _run_consolidation_unlocked(store, hours=hours,
-                                           dry_run=dry_run, tenant=tenant)
+        cutoff_ms = int((store.now_fn() - hours * 3600) * 1000)
+        episodes, _skipped, report = _consolidation_snapshot(
+            store, cutoff_ms, tenant=tenant)
+        report["dry_run"] = bool(dry_run)
+    if len(episodes) < 3:
+        report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+        return report
+    extracted = _consolidation_extract(store, episodes, report)
+    if extracted is None:  # every LLM chunk failed: OMN-013 already reported
+        report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+        return report
+    raw_facts, consumed_source_ids, llm_configured = extracted
+    with store.locked(refuse_closed=True):
+        _run_consolidation_write_phase(
+            store, episodes, raw_facts, consumed_source_ids,
+            llm_configured, report, dry_run, tenant=tenant)
+    report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    return report
