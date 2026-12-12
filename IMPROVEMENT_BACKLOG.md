@@ -806,3 +806,8 @@ impact-per-effort. Check items off as they land; note the commit.
   handed to serve-http as owner (translate in-module vs cli.py
   tuple line for main session). No edits by main session (probe
   ownership respected). Held batch: 9 commits + this entry.
+  Addendum same tick: serve-http landed `d6108fd` pins
+  mid-verification — 42 failing-first (run_http host/port/registry/
+  store/body-cap/rate gates, build_registry home gate, verifier +
+  tenant-claim refusals), mapping confirmed real on main-session
+  re-run; fix half in its next turn. Held batch 11 commits.
