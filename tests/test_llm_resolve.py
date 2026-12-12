@@ -34,14 +34,13 @@ def test_explicit_config_wins(monkeypatch):
         return _models_response({"data": [{"id": "wrong-model"}]})
 
     monkeypatch.setattr(llm_mod.httpx, "get", fake_get)
-    cfg = _cfg(llm_base_url="http://llm.local/v1", llm_model="gpt-x",
-               ollama_autodetect=True)
-    assert resolve_llm_config(cfg) == ("http://llm.local/v1", "gpt-x")
+    cfg = _cfg(llm_base_url="https://llm.example/v1", llm_model="gpt-x", ollama_autodetect=True)
+    assert resolve_llm_config(cfg) == ("https://llm.example/v1", "gpt-x")
     assert calls == []  # no probe when both values are pinned
 
 
 def test_autodetect_off_passthrough():
-    assert resolve_llm_config(_cfg(llm_base_url="http://b/v1")) == ("http://b/v1", None)
+    assert resolve_llm_config(_cfg(llm_base_url="https://b.example/v1")) == ("https://b.example/v1", None)
     assert resolve_llm_config(_cfg(llm_model="m")) == (None, "m")
     assert resolve_llm_config(_cfg()) == (None, None)
 
@@ -61,12 +60,11 @@ def test_autodetect_default_endpoint_first_model(monkeypatch):
 
     # explicit base probes that endpoint; a pinned model is kept,
     # an unpinned model takes the first id from the listing
-    cfg = _cfg(llm_base_url="http://llmfile.local/v1", llm_model="pinned",
-               ollama_autodetect=True)
-    assert resolve_llm_config(cfg) == ("http://llmfile.local/v1", "pinned")
-    cfg = _cfg(llm_base_url="http://llmfile.local/v1", ollama_autodetect=True)
-    assert resolve_llm_config(cfg) == ("http://llmfile.local/v1", "llama3.2")
-    assert captured["url"] == "http://llmfile.local/v1/models"
+    cfg = _cfg(llm_base_url="https://llmfile.example/v1", llm_model="pinned", ollama_autodetect=True)
+    assert resolve_llm_config(cfg) == ("https://llmfile.example/v1", "pinned")
+    cfg = _cfg(llm_base_url="https://llmfile.example/v1", ollama_autodetect=True)
+    assert resolve_llm_config(cfg) == ("https://llmfile.example/v1", "llama3.2")
+    assert captured["url"] == "https://llmfile.example/v1/models"
 
 
 def test_autodetect_failure_is_none(monkeypatch):
@@ -76,8 +74,7 @@ def test_autodetect_failure_is_none(monkeypatch):
     monkeypatch.setattr(llm_mod.httpx, "get", refused)
     # even a pinned base degrades to (None, None) when unreachable
     assert resolve_llm_config(_cfg(ollama_autodetect=True)) == (None, None)
-    assert resolve_llm_config(_cfg(llm_base_url="http://dead.local/v1",
-                                   ollama_autodetect=True)) == (None, None)
+    assert resolve_llm_config(_cfg(llm_base_url="https://dead.example/v1", ollama_autodetect=True)) == (None, None)
 
 
 def test_probe_rejects_unusable_listings(monkeypatch):
@@ -97,22 +94,26 @@ def test_probe_rejects_unusable_listings(monkeypatch):
 
     # empty listing -> None; non-dict/blank entries are skipped
     monkeypatch.setattr(llm_mod.httpx, "get", lambda url, **kw: _models_response({"data": []}))
-    assert probe("http://b/v1") is None
+    assert probe("https://b.example/v1") is None
     monkeypatch.setattr(
-        llm_mod.httpx, "get",
-        lambda url, **kw: _models_response(
-            {"data": [{"id": "m1"}, {"object": "model"}, {"id": None}, {"id": "m2"}]}))
-    assert probe("http://b/v1") == ["m1", "m2"]
+        llm_mod.httpx,
+        "get",
+        lambda url, **kw: _models_response({"data": [{"id": "m1"}, {"object": "model"}, {"id": None}, {"id": "m2"}]}),
+    )
+    assert probe("https://b.example/v1") == ["m1", "m2"]
 
 
-@pytest.mark.parametrize("payload,expected", [
-    ({"data": [{"id": "x"}]}, ["x"]),
-    ({"data": [["not-a-dict"]]}, None),
-    ({"unexpected": []}, None),
-])
+@pytest.mark.parametrize(
+    "payload,expected",
+    [
+        ({"data": [{"id": "x"}]}, ["x"]),
+        ({"data": [["not-a-dict"]]}, None),
+        ({"unexpected": []}, None),
+    ],
+)
 def test_probe_shapes(monkeypatch, payload, expected):
     monkeypatch.setattr(llm_mod.httpx, "get", lambda url, **kw: _models_response(payload))
-    assert probe("http://b/v1") == expected
+    assert probe("https://b.example/v1") == expected
 
 
 def test_probe_malformed_json_never_raises(monkeypatch):
@@ -127,7 +128,7 @@ def test_probe_malformed_json_never_raises(monkeypatch):
         return R()
 
     monkeypatch.setattr(llm_mod.httpx, "get", bad_json)
-    assert probe("http://b/v1") is None
+    assert probe("https://b.example/v1") is None
     assert resolve_llm_config(_cfg(ollama_autodetect=True)) == (None, None)
 
 
@@ -145,12 +146,16 @@ def test_consolidation_uses_resolved_endpoint(tmp_path, monkeypatch):
         captured["url"] = url
         captured["model"] = json["model"]
         captured["headers"] = headers
+
         class R:
             def raise_for_status(self):
                 pass
+
             def json(self):
-                return {"choices": [{"message": {"content":
-                    '[{"fact": "User prefers dark mode", "confidence": 0.9}]'}}]}
+                return {
+                    "choices": [{"message": {"content": '[{"fact": "User prefers dark mode", "confidence": 0.9}]'}}]
+                }
+
         return R()
 
     monkeypatch.setattr(consolidate.httpx, "post", fake_post)
