@@ -678,3 +678,19 @@ impact-per-effort. Check items off as they land; note the commit.
   tested. Held batch now 15 commits over `8bc6bcd`; push still
   waits on the lock fix + soak green — then push all at once and
   arm CI monitor on the new HEAD.
+- [x] **Tick 64c (2026-12-12) — lock narrowing verified; held batch
+  PUSHED (17 commits, `8bc6bcd`..`2ef4c97`); CI monitor armed.**
+  Import `2cde751` verified on main session: soak green (premise
+  restored, no assertion change), consolidation suites + hardening +
+  portability green, ruff clean, `store.py` untouched. Three-phase
+  design as briefed (snapshot → unlocked extraction → write-phase
+  re-validation with write-time dedup snapshot; exactly-once at the
+  mark seam; `refuse_closed` on both acquisitions). Pushed the whole
+  batch in one push per the batching rule; remote HEAD confirmed
+  `2ef4c97`; CI monitor `bdp34n0yw` armed on that SHA. Import
+  re-tasked → hnsw crash-durability campaign (subprocess hard-kill
+  probes: mid-write, mid-flush, consolidation gap, corrupt/truncated
+  sidecars; clean-close contract on hnsw). Serve-http on `llm.py`
+  boundary (brief queued, picks up when its turn clears). Next tick
+  reads the CI verdict; a red run gets diagnosed same-tick, a green
+  run closes the round-15 fallout chapter.
