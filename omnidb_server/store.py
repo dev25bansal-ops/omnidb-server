@@ -643,12 +643,24 @@ class MemoryStore:
             self.flush()
 
     @contextmanager
-    def locked(self):
+    def locked(self, *, refuse_closed: bool = False):
         """Serialize a compound multi-step operation against concurrent tool
         calls. Public methods already lock individually; use this only for
         sequences that must not interleave (e.g. consolidation's snapshot and
-        mark phases, which touch conn outside store methods)."""
+        mark phases, which touch conn outside store methods).
+
+        refuse_closed=True (consolidation's long compound run): re-check
+        ``_closed`` after acquiring, keyed on entry ownership like the
+        @_serialized gate — so a run that blocked while close() completed
+        fails typed instead of touching the dead conn raw, while a nested
+        caller (already admitted) proceeds. Backup's default False keeps
+        its existing behavior (a closed store's conn raises raw, caught by
+        backup's caller) — changing it is out of this fix's scope."""
+        owns = _lock_owned_by_caller(self)
         with self._op_lock:
+            if (refuse_closed and not owns
+                    and getattr(self, "_closed", False)):
+                raise StoreError("store is closed", E_CONSTRAINT)
             yield
 
     # -- writes ------------------------------------------------------------

@@ -8,6 +8,7 @@ import httpx
 import numpy as np
 
 from .llm import resolve_llm_config
+from .store import E_NOT_FOUND, StoreError
 from .tenancy import DEFAULT_TENANT
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -188,7 +189,7 @@ class _LiveSemanticCandidates:
         return self._ids[top] if float(sims[top]) >= _DEDUP_COSINE else None
 
 
-def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
+def _run_consolidation_unlocked(store, hours: float = 24.0, dry_run: bool = False,
                       tenant: str = DEFAULT_TENANT) -> dict:
     """Distill recent episodic memories into semantic ones.
 
@@ -326,12 +327,26 @@ def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
                 # source_episodes, entities, ...). Recording the producing
                 # chunk here means a row that entered the store directly is
                 # tagged as consolidation-touched from its first refresh on.
-                store.update_memory(
-                    existing_id, content=fact,
-                    metadata={"origin": "consolidation",
-                              "confidence": confidence,
-                              "source_episodes": fact_source_ids},
-                    tenant=tenant)
+                # Round-15 race: the dedup pool is a snapshot; a racing
+                # writer may tombstone/delete the matched row before this
+                # refresh. update_memory's OMN-021 must not abort the run
+                # mid-loop -- earlier facts are already committed and the
+                # episodes never get marked, so a retry would re-create
+                # them as duplicates. Fall through to the append path
+                # instead (fallthrough flag below); other errors propagate.
+                try:
+                    store.update_memory(
+                        existing_id, content=fact,
+                        metadata={"origin": "consolidation",
+                                  "confidence": confidence,
+                                  "source_episodes": fact_source_ids},
+                        tenant=tenant)
+                except StoreError as exc:
+                    if exc.code != E_NOT_FOUND:
+                        raise
+                else:
+                    deduplicated += 1
+                    continue
             deduplicated += 1
             continue
         if not dry_run:
@@ -368,7 +383,30 @@ def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
         if not dry_run:
             # the mark phase writes on conn directly: hold the store lock so
             # a concurrent search's authorizer cannot deny the UPDATE (BUG-02)
+            # (nested under the run's own locked() below: RLock, no-op)
             with store.locked():
                 _mark_consolidated(store, consumed_ids, tenant=tenant)
     report["took_ms"] = round((time.perf_counter() - t0) * 1000, 2)
     return report
+
+
+def run_consolidation(store, hours: float = 24.0, dry_run: bool = False,
+                      tenant: str = DEFAULT_TENANT) -> dict:
+    """Distill recent episodic memories into semantic ones (see
+    ``_run_consolidation_unlocked`` for the pipeline).
+
+    The whole run is serialized under ``store.locked()`` (reentrant): the
+    episode snapshot, dedup pool snapshot, fact writes, and mark phase are
+    one pure sequence no writer can interleave with. Without this, two runs
+    racing snapshot the same episodes before either marks and both create
+    the same facts, and a racing forget of a dedup candidate aborted the
+    run mid-loop (OMN-021) leaving committed facts unmarked for duplicate
+    re-distillation on retry. The LLM extraction call runs under the lock
+    too: consolidation is a background batch job, and serializing it
+    against writers is the documented cost of the compound-operation
+    contract locked() exists for. ``dry_run`` takes the same lock — it
+    reads conn directly, so its snapshot must not race a writer either.
+    """
+    with store.locked(refuse_closed=True):
+        return _run_consolidation_unlocked(store, hours=hours,
+                                           dry_run=dry_run, tenant=tenant)
