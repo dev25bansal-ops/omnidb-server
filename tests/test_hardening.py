@@ -1,4 +1,5 @@
 
+import json
 import threading
 
 import pytest
@@ -1405,3 +1406,64 @@ def test_concurrent_consolidation_runs_do_not_duplicate_facts(tmp_path):
     assert total_created == 5
     assert _marked_episode_count(shock) == 5
     shock.close()
+
+
+def test_consolidation_snapshot_excludes_midrun_writes(tmp_path, monkeypatch):
+    # Brief probe 1 (tail): a row written mid-run must not be consumed by a
+    # snapshot that predates it. The writer acts inside the snapshot hook
+    # (after the SELECT), so the run's episode list provably predates it.
+    shock = make_store(tmp_path / "h-consol-midrun")
+    _consolidation_episodes(shock, n=3)
+    real_episodes = consolidate._episodes
+
+    def late_write_episodes(store, since_ms, limit=500, tenant="default"):
+        rows = real_episodes(store, since_ms, limit, tenant)
+        store.remember("late arrival episode zeta9", kind="episodic")
+        return rows
+
+    monkeypatch.setattr(consolidate, "_episodes", late_write_episodes)
+    report = consolidate.run_consolidation(shock, hours=1e9)
+    late_id = shock.conn.execute(
+        "SELECT id FROM memories WHERE content LIKE '%late arrival%'"
+    ).fetchone()["id"]
+    assert late_id not in report["episode_ids"]
+    assert json.loads(shock.get(late_id)["metadata"]).get("consolidated") is not True
+    monkeypatch.undo()
+    # Next run picks it up once the >=3 fresh-episode gate admits it.
+    _consolidation_episodes(shock, n=2, prefix="followup")
+    report2 = consolidate.run_consolidation(shock, hours=1e9)
+    assert late_id in report2["episode_ids"]
+    assert json.loads(shock.get(late_id)["metadata"]).get("consolidated") is True
+    shock.close()
+
+
+def test_consolidation_after_close_fails_typed_and_reopen_converges(tmp_path):
+    # Brief probes 3+4 convergence half: a partial run (here: raced against
+    # close) leaves no half-marked state; after reopen, re-runs converge to
+    # exactly-once consumption with no duplicate facts.
+    home = tmp_path / "h-consol-close"
+    shock = make_store(home)
+    _consolidation_episodes(shock, n=5, prefix="close converged")
+
+    def run_once():
+        return consolidate.run_consolidation(shock, hours=1e9)
+
+    _run_concurrently([run_once, shock.flush, shock.close])
+    shock.close()  # exactly-once no-op if the racing close won
+
+    reopened = make_store(home)
+    # Hammer re-runs until converged: exactly 5 facts, all episodes marked,
+    # and a further run creates nothing.
+    for _ in range(3):
+        consolidate.run_consolidation(reopened, hours=1e9)
+    total = reopened.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE kind = 'semantic' "
+        "AND metadata LIKE '%\"origin\": \"consolidation\"%'").fetchone()["c"]
+    assert total == 5
+    assert _marked_episode_count(reopened) == 5
+    settled = consolidate.run_consolidation(reopened, hours=1e9)
+    assert settled["facts_created"] == 0
+    # Closed-store contract: bare consolidation after close fails typed.
+    reopened.close()
+    with pytest.raises(StoreError, match="closed"):
+        consolidate.run_consolidation(reopened, hours=1e9)
