@@ -43,7 +43,7 @@ from conftest import make_store
 
 from omnidb_server import db as dbmod
 from omnidb_server.fusion import fts_match_query, rrf
-from omnidb_server.rerank import REGISTRY, apply_reranker, register
+from omnidb_server.rerank import REGISTRY, apply_reranker
 from omnidb_server.store import E_TYPE, StoreError
 from omnidb_server.tenancy import TenantError
 from omnidb_server.tenant_schema import (
@@ -69,6 +69,7 @@ def _rows():
 # rerank.apply_reranker: output-shape validation (custom callables)
 # ---------------------------------------------------------------------------
 
+
 def _register_temp(name, fn):
     REGISTRY[name] = fn
     return name
@@ -90,28 +91,41 @@ def hostile_rerankers():
         REGISTRY.pop(name, None)
 
 
-@pytest.mark.parametrize("make_out", [
-    lambda r: None,
-    lambda r: "not-a-list",
-    lambda r: {"id": 1},
-    lambda r: ["just-a-string"],
-    lambda r: [None],
-    lambda r: [{"id": 1}],                       # no score key
-    lambda r: [{"id": 1, "score": float("nan")}],
-    lambda r: [{"id": 1, "score": float("inf")}],
-    lambda r: [{"id": 1, "score": "hi"}],
-    lambda r: [{"id": 1, "score": None}],
-    lambda r: [{"score": 1.0}],                   # no id key
-], ids=["none", "str", "dict", "str-item", "none-item", "no-score",
-        "nan-score", "inf-score", "str-score", "none-score", "no-id"])
-def test_apply_reranker_refuses_hostile_output_shape(hostile_rerankers,
-                                                     make_out):
+@pytest.mark.parametrize(
+    "make_out",
+    [
+        lambda r: None,
+        lambda r: "not-a-list",
+        lambda r: {"id": 1},
+        lambda r: ["just-a-string"],
+        lambda r: [None],
+        lambda r: [{"id": 1}],  # no score key
+        lambda r: [{"id": 1, "score": float("nan")}],
+        lambda r: [{"id": 1, "score": float("inf")}],
+        lambda r: [{"id": 1, "score": "hi"}],
+        lambda r: [{"id": 1, "score": None}],
+        lambda r: [{"score": 1.0}],  # no id key
+    ],
+    ids=[
+        "none",
+        "str",
+        "dict",
+        "str-item",
+        "none-item",
+        "no-score",
+        "nan-score",
+        "inf-score",
+        "str-score",
+        "none-score",
+        "no-id",
+    ],
+)
+def test_apply_reranker_refuses_hostile_output_shape(hostile_rerankers, make_out):
     """A custom reranker breaching the (query, results) -> results
     contract refuses typed, naming the reranker — instead of the
     AttributeError/TypeError/KeyError the breach used to raise at
     recall's re-sort, or NaN scores silently reaching the caller."""
-    name = hostile_rerankers(
-        "tick55-hostile", lambda q, r: make_out(r))
+    name = hostile_rerankers("tick55-hostile", lambda q, r: make_out(r))
     with pytest.raises(StoreError) as raised:
         apply_reranker(name, "q", _rows())
     assert raised.value.code == E_TYPE
@@ -122,6 +136,7 @@ def test_apply_reranker_refuses_raising_callable_typed(hostile_rerankers):
     """A reranker that raises: the exception is chained under a typed
     StoreError naming the reranker (cause preserved), never the raw
     custom exception escaping recall."""
+
     def _boom(q, r):
         raise RuntimeError("custom reranker exploded")
 
@@ -133,10 +148,16 @@ def test_apply_reranker_refuses_raising_callable_typed(hostile_rerankers):
     assert isinstance(raised.value.__cause__, RuntimeError)
 
 
-@pytest.mark.parametrize("bad", [
-    {"score": "hi"}, {"score": None}, {"score": float("nan")},
-    {"score": float("inf")},
-], ids=["str-score", "none-score", "nan-score", "inf-score"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"score": "hi"},
+        {"score": None},
+        {"score": float("nan")},
+        {"score": float("inf")},
+    ],
+    ids=["str-score", "none-score", "nan-score", "inf-score"],
+)
 @pytest.mark.parametrize("reranker", ["lexical_overlap", "recency_first"])
 def test_builtin_rerankers_refuse_hostile_score_shapes(reranker, bad):
     """Built-ins assume recall-shaped rows; fed hostile scores they
@@ -165,8 +186,7 @@ def test_apply_reranker_none_identity_preserved():
     assert apply_reranker("none", "q", rows) is rows
 
 
-def test_apply_reranker_wrong_length_and_duplicates_allowed(
-        hostile_rerankers):
+def test_apply_reranker_wrong_length_and_duplicates_allowed(hostile_rerankers):
     """Controls (documented contract): a reranker may drop or
     duplicate rows — the hook's job is ordering, recall's re-sort
     and k-window still apply. Wrong-length and duplicate output
@@ -182,6 +202,7 @@ def test_apply_reranker_wrong_length_and_duplicates_allowed(
 # rerank through the production path (store.recall)
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def store(tmp_path):
     st = make_store(tmp_path)
@@ -191,15 +212,13 @@ def store(tmp_path):
         st.close()
 
 
-def test_recall_with_hostile_custom_reranker_refuses_typed(
-        store, hostile_rerankers):
+def test_recall_with_hostile_custom_reranker_refuses_typed(store, hostile_rerankers):
     """End-to-end: a hostile custom reranker selected via
     store.recall(reranker=...) refuses typed OMN-002 naming the
     reranker — the escape is closed at the rerank seam, not just
     unit-level. The unreranked path is unaffected afterwards."""
     store.remember("the cache ttl is current")
-    name = hostile_rerankers(
-        "tick55-e2e-none", lambda q, r: None)
+    name = hostile_rerankers("tick55-e2e-none", lambda q, r: None)
     with pytest.raises(StoreError) as raised:
         store.recall("cache ttl", k=5, reranker=name)
     assert raised.value.code == E_TYPE
@@ -208,8 +227,7 @@ def test_recall_with_hostile_custom_reranker_refuses_typed(
     assert store.recall("cache ttl", k=5)
 
 
-def test_recall_with_nan_score_reranker_refuses_typed(store,
-                                                      hostile_rerankers):
+def test_recall_with_nan_score_reranker_refuses_typed(store, hostile_rerankers):
     def _nan(q, r):
         for item in r:
             item["score"] = float("nan")
@@ -233,27 +251,46 @@ def test_recall_unknown_reranker_still_typed(store):
 # fusion.rrf: typed/finite weights and k
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("override", [
-    {"weights": [float("nan"), 1.0]},
-    {"weights": [float("inf"), 1.0]},
-    {"weights": [float("-inf"), 1.0]},
-    {"weights": ["0.5", 1.0]},
-    {"weights": [None, 1.0]},
-    {"weights": [object(), 1.0]},
-    {"weights": [True, 1.0]},
-    {"weights": [False, 1.0]},
-    {"k": -1},
-    {"k": -60},
-    {"k": "60"},
-    {"k": 60.5},
-    {"k": True},
-    {"k": None},
-    {"k": float("nan")},
-    {"k": float("inf")},
-], ids=[
-    "w-nan", "w-inf", "w--inf", "w-str", "w-none", "w-object", "w-true",
-    "w-false", "k--1", "k--60", "k-str", "k-float", "k-bool", "k-none",
-    "k-nan", "k-inf"])
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"weights": [float("nan"), 1.0]},
+        {"weights": [float("inf"), 1.0]},
+        {"weights": [float("-inf"), 1.0]},
+        {"weights": ["0.5", 1.0]},
+        {"weights": [None, 1.0]},
+        {"weights": [object(), 1.0]},
+        {"weights": [True, 1.0]},
+        {"weights": [False, 1.0]},
+        {"k": -1},
+        {"k": -60},
+        {"k": "60"},
+        {"k": 60.5},
+        {"k": True},
+        {"k": None},
+        {"k": float("nan")},
+        {"k": float("inf")},
+    ],
+    ids=[
+        "w-nan",
+        "w-inf",
+        "w--inf",
+        "w-str",
+        "w-none",
+        "w-object",
+        "w-true",
+        "w-false",
+        "k--1",
+        "k--60",
+        "k-str",
+        "k-float",
+        "k-bool",
+        "k-none",
+        "k-nan",
+        "k-inf",
+    ],
+)
 def test_rrf_refuses_hostile_weights_and_k(override):
     """Pre-fix: NaN/inf weights poisoned every fused score, k=-1
     raised raw ZeroDivisionError, k=-60 silently inverted the
@@ -302,10 +339,12 @@ def test_rrf_id_types_pass_through():
 # fusion.fts_match_query: typed text parameter
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("bad", [123, 1.5, b"cache", ["cache"], {"q": 1},
-                                 object(), True],
-                         ids=["int", "float", "bytes", "list", "dict",
-                              "object", "bool"])
+
+@pytest.mark.parametrize(
+    "bad",
+    [123, 1.5, b"cache", ["cache"], {"q": 1}, object(), True],
+    ids=["int", "float", "bytes", "list", "dict", "object", "bool"],
+)
 def test_fts_match_query_rejects_non_string(bad):
     """Pre-fix: raw AttributeError ('int' object has no attribute
     'lower'). Now ValueError naming the parameter — fts_match_query
@@ -326,12 +365,41 @@ def test_fts_match_query_none_is_empty_expression():
 # ---------------------------------------------------------------------------
 
 _HOSTILE_TENANTS = [
-    "", "a" * 65, "café", "北京", "a/b", "../evil", "..", ".hidden",
-    "a b", "a'b", 'a"b', "a;b", None, 123, True, b"acme",
+    "",
+    "a" * 65,
+    "café",
+    "北京",
+    "a/b",
+    "../evil",
+    "..",
+    ".hidden",
+    "a b",
+    "a'b",
+    'a"b',
+    "a;b",
+    None,
+    123,
+    True,
+    b"acme",
 ]
-_HOSTILE_IDS = ["empty", "65-chars", "unicode-e", "unicode-cjk", "slash",
-                "traversal", "dotdot", "dot-prefix", "space", "squote",
-                "dquote", "semicolon", "none", "int", "bool", "bytes"]
+_HOSTILE_IDS = [
+    "empty",
+    "65-chars",
+    "unicode-e",
+    "unicode-cjk",
+    "slash",
+    "traversal",
+    "dotdot",
+    "dot-prefix",
+    "space",
+    "squote",
+    "dquote",
+    "semicolon",
+    "none",
+    "int",
+    "bool",
+    "bytes",
+]
 
 
 @pytest.fixture()
@@ -362,11 +430,16 @@ def test_tenant_lifecycle_refuses_hostile_tenants_typed(meta_conn, tenant):
     assert list_registered(meta_conn) == []
 
 
-@pytest.mark.parametrize("tenant,expected", [
-    ("a" * 64, '"' + "fts_" + "a" * 64 + '"'),
-    ("a--b", '"fts_a--b"'), ("acme-prod_1", '"fts_acme-prod_1"'),
-    ("A", '"fts_A"'),
-], ids=["64-chars", "double-hyphen", "hyphen-underscore", "single"])
+@pytest.mark.parametrize(
+    "tenant,expected",
+    [
+        ("a" * 64, '"' + "fts_" + "a" * 64 + '"'),
+        ("a--b", '"fts_a--b"'),
+        ("acme-prod_1", '"fts_acme-prod_1"'),
+        ("A", '"fts_A"'),
+    ],
+    ids=["64-chars", "double-hyphen", "hyphen-underscore", "single"],
+)
 def test_fts_table_name_accepts_boundary_valid_tenants(tenant, expected):
     """Controls: exactly-64 chars is legal (the cap is >64 refuses);
     hyphens/underscores/mixed case are the legitimate charset."""
@@ -392,6 +465,7 @@ def test_parse_marker_is_a_tolerant_parser_by_design():
 # graph budgets + spec weights: layering controls (store gates)
 # ---------------------------------------------------------------------------
 
+
 def test_query_spec_weight_keys_are_ignored_by_design(store):
     """Spec-dict weight smuggling is inert: store.query never reads
     weight keys from the spec (cfg dense/sparse/graph weights govern,
@@ -399,18 +473,24 @@ def test_query_spec_weight_keys_are_ignored_by_design(store):
     unknown keys change nothing and raise nothing."""
     store.remember("the cache ttl is current note")
     baseline = [r["id"] for r in store.query(text="cache ttl")]
-    for spec in ({"text": "cache ttl", "dense_weight": float("nan")},
-                 {"text": "cache ttl", "dense_weight": "x"},
-                 {"text": "cache ttl", "bogus_weight": -1}):
+    for spec in (
+        {"text": "cache ttl", "dense_weight": float("nan")},
+        {"text": "cache ttl", "dense_weight": "x"},
+        {"text": "cache ttl", "bogus_weight": -1},
+    ):
         assert [r["id"] for r in store.query(spec=spec)] == baseline
 
 
-@pytest.mark.parametrize("spec", [
-    {"text": "cache", "max_hops": "2"},
-    {"text": "cache", "max_hops": 2.5},
-    {"text": "cache", "max_hops": True},
-    {"text": "cache", "graph": {"hops": "2"}},
-], ids=["hops-str", "hops-float", "hops-bool", "graph-hops-str"])
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"text": "cache", "max_hops": "2"},
+        {"text": "cache", "max_hops": 2.5},
+        {"text": "cache", "max_hops": True},
+        {"text": "cache", "graph": {"hops": "2"}},
+    ],
+    ids=["hops-str", "hops-float", "hops-bool", "graph-hops-str"],
+)
 def test_query_max_hops_gates_typed_at_store(store, spec):
     """Control: max_hops (both spellings) passes the store's
     exact-int gate — OMN-002 before any traversal work."""
