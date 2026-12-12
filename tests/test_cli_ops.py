@@ -31,8 +31,7 @@ def test_cli_check_reports_integrity_json(tmp_path, capsys):
 
     assert cli.main(["check", "--home", str(tmp_path)]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert set(report) >= {"fts_integrity", "index_drift", "orphan_edges",
-                           "wal_bytes", "soft_deleted"}
+    assert set(report) >= {"fts_integrity", "index_drift", "orphan_edges", "wal_bytes", "soft_deleted"}
     assert report["fts_integrity"] == "ok"
     assert report["index_drift"] == 0
     assert report["orphan_edges"] == 0
@@ -60,9 +59,7 @@ def test_cli_purge_with_and_without_vacuum(tmp_path, capsys):
 
 
 def _last_live_id(store):
-    return int(store.conn.execute(
-        "SELECT MAX(id) FROM memories WHERE deleted_ms IS NULL"
-    ).fetchone()[0])
+    return int(store.conn.execute("SELECT MAX(id) FROM memories WHERE deleted_ms IS NULL").fetchone()[0])
 
 
 def test_cli_export_import_roundtrip_across_homes(tmp_path, capsys):
@@ -72,8 +69,7 @@ def test_cli_export_import_roundtrip_across_homes(tmp_path, capsys):
 
     store = make_store(src_home)
     a = store.remember("kubernetes ingress runbook")["id"]
-    b = store.remember("kubectl rollout undo steps", kind="procedural",
-                       trigger_patterns=["kubectl"])["id"]
+    b = store.remember("kubectl rollout undo steps", kind="procedural", trigger_patterns=["kubectl"])["id"]
     store.link(a, b, label="related")
     store.close()
 
@@ -89,8 +85,8 @@ def test_cli_export_import_roundtrip_across_homes(tmp_path, capsys):
 
     # J-07: --kind slices the export
     import json as _json
-    assert cli.main(["export", str(dump), "--home", str(src_home),
-                     "--kind", "procedural"]) == 0
+
+    assert cli.main(["export", str(dump), "--home", str(src_home), "--kind", "procedural"]) == 0
     filtered = dump.read_text(encoding="utf-8").splitlines()
     assert all(_json.loads(line)["kind"] == "procedural" for line in filtered), filtered
     assert len(filtered) == 1, filtered
@@ -197,7 +193,8 @@ def test_serve_http_build_stack_failure_releases_home_lock(tmp_path, monkeypatch
 
 
 def test_serve_http_without_tenant_credentials_refuses_before_listener(
-        tmp_path, monkeypatch, capsys, _hermetic_http_env):
+    tmp_path, monkeypatch, capsys, _hermetic_http_env
+):
     home = tmp_path / "home"
     home.mkdir()
 
@@ -232,8 +229,7 @@ def test_serve_http_without_tenant_credentials_refuses_before_listener(
 # leave no database behind.
 
 
-def test_reembed_fastembed_load_failure_exits_2_without_traceback(
-        tmp_path, monkeypatch, capsys):
+def test_reembed_fastembed_load_failure_exits_2_without_traceback(tmp_path, monkeypatch, capsys):
     from omnidb_server import embeddings
 
     home = tmp_path / "home"
@@ -244,8 +240,7 @@ def test_reembed_fastembed_load_failure_exits_2_without_traceback(
 
     monkeypatch.setattr(embeddings.FastEmbedEmbedder, "__init__", _boom)
 
-    rc = cli.main(["re-embed", "--embedder", "fastembed", "--yes",
-                   "--home", str(home)])
+    rc = cli.main(["re-embed", "--embedder", "fastembed", "--yes", "--home", str(home)])
 
     assert rc == 2
     err = capsys.readouterr().err
@@ -279,26 +274,29 @@ def _seeded_home(tmp_path):
     return home
 
 
-@pytest.mark.parametrize("argv", [
-    ["config"],
-    ["stats"],
-    ["check"],
-    ["purge"],
-    ["remember", "x"],
-    ["recall", "q"],
-    ["compact"],
-    ["consolidate"],
-    ["export", "out.jsonl"],
-    ["import", "in.jsonl"],
-    ["skill", "list"],
-    ["query-log"],
-    ["query-stats"],
-    ["tenants"],
-    ["schema"],
-    ["briefing"],
-    ["backup", "snap"],
-    ["re-embed", "--embedder", "hashing", "--yes"],
-])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["config"],
+        ["stats"],
+        ["check"],
+        ["purge"],
+        ["remember", "x"],
+        ["recall", "q"],
+        ["compact"],
+        ["consolidate"],
+        ["export", "out.jsonl"],
+        ["import", "in.jsonl"],
+        ["skill", "list"],
+        ["query-log"],
+        ["query-stats"],
+        ["tenants"],
+        ["schema"],
+        ["briefing"],
+        ["backup", "snap"],
+        ["re-embed", "--embedder", "hashing", "--yes"],
+    ],
+)
 def test_malformed_toml_exits_2_without_traceback(tmp_path, capsys, argv):
     home = tmp_path / "home"
     home.mkdir()
@@ -313,10 +311,17 @@ def test_malformed_toml_exits_2_without_traceback(tmp_path, capsys, argv):
     assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("argv", [
-    ["stats"], ["check"], ["purge"], ["remember", "x"], ["recall", "q"],
-    ["export", "out.jsonl"],
-])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["stats"],
+        ["check"],
+        ["purge"],
+        ["remember", "x"],
+        ["recall", "q"],
+        ["export", "out.jsonl"],
+    ],
+)
 def test_corrupt_or_unreadable_db_exits_2_without_traceback(tmp_path, capsys, argv):
     home = tmp_path / "home"
     home.mkdir()
@@ -331,9 +336,16 @@ def test_corrupt_or_unreadable_db_exits_2_without_traceback(tmp_path, capsys, ar
     assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("argv", [
-    ["stats"], ["check"], ["purge"], ["remember", "x"], ["recall", "q"],
-])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["stats"],
+        ["check"],
+        ["purge"],
+        ["remember", "x"],
+        ["recall", "q"],
+    ],
+)
 def test_db_path_is_a_directory_exits_2_without_traceback(tmp_path, capsys, argv):
     home = tmp_path / "home"
     home.mkdir()
@@ -351,13 +363,11 @@ def test_db_path_is_a_directory_exits_2_without_traceback(tmp_path, capsys, argv
     assert "Traceback" not in err
 
 
-def test_export_to_unwritable_path_exits_2_without_traceback(
-        tmp_path, capsys, _seeded_home):
+def test_export_to_unwritable_path_exits_2_without_traceback(tmp_path, capsys, _seeded_home):
     blocker = tmp_path / "blocker"
     blocker.write_text("x", encoding="utf-8")
 
-    rc = cli.main(["export", str(blocker / "out.jsonl"),
-                   "--home", str(_seeded_home)])
+    rc = cli.main(["export", str(blocker / "out.jsonl"), "--home", str(_seeded_home)])
 
     assert rc == 2
     err = capsys.readouterr().err
@@ -365,13 +375,11 @@ def test_export_to_unwritable_path_exits_2_without_traceback(
     assert "Traceback" not in err
 
 
-def test_backup_to_unwritable_dest_exits_2_without_traceback(
-        tmp_path, capsys, _seeded_home):
+def test_backup_to_unwritable_dest_exits_2_without_traceback(tmp_path, capsys, _seeded_home):
     blocker = tmp_path / "blocker"
     blocker.write_text("x", encoding="utf-8")
 
-    rc = cli.main(["backup", str(blocker / "snap"),
-                   "--home", str(_seeded_home)])
+    rc = cli.main(["backup", str(blocker / "snap"), "--home", str(_seeded_home)])
 
     assert rc == 2
     err = capsys.readouterr().err
@@ -379,13 +387,11 @@ def test_backup_to_unwritable_dest_exits_2_without_traceback(
     assert "Traceback" not in err
 
 
-def test_skill_export_to_unwritable_path_exits_2_without_traceback(
-        tmp_path, capsys, _seeded_home):
+def test_skill_export_to_unwritable_path_exits_2_without_traceback(tmp_path, capsys, _seeded_home):
     blocker = tmp_path / "blocker"
     blocker.write_text("x", encoding="utf-8")
 
-    rc = cli.main(["skill", "export", "nope", str(blocker / "b.zip"),
-                   "--home", str(_seeded_home)])
+    rc = cli.main(["skill", "export", "nope", str(blocker / "b.zip"), "--home", str(_seeded_home)])
 
     assert rc == 2
     err = capsys.readouterr().err
@@ -403,21 +409,32 @@ def test_skill_export_to_unwritable_path_exits_2_without_traceback(
 # and the one-line shape, never platform-specific sqlite wording.
 
 _READONLY_COMMANDS = [
-    ["stats"], ["schema"], ["briefing"], ["query-stats"], ["query-log"],
-    ["tenants"], ["export", "out.jsonl"],
+    ["stats"],
+    ["schema"],
+    ["briefing"],
+    ["query-stats"],
+    ["query-log"],
+    ["tenants"],
+    ["export", "out.jsonl"],
 ]
 
 _OWNED_COMMANDS = [
-    ["remember", "x"], ["recall", "q"], ["compact"], ["check"],
-    ["purge"], ["consolidate"], ["backup", "snap"], ["import", "in.jsonl"],
-    ["skill", "list"], ["skill", "export", "nope", "s.zip"], ["init"],
+    ["remember", "x"],
+    ["recall", "q"],
+    ["compact"],
+    ["check"],
+    ["purge"],
+    ["consolidate"],
+    ["backup", "snap"],
+    ["import", "in.jsonl"],
+    ["skill", "list"],
+    ["skill", "export", "nope", "s.zip"],
+    ["init"],
 ]
 
 
-@pytest.mark.parametrize("argv", _READONLY_COMMANDS,
-                         ids=["-".join(a) for a in _READONLY_COMMANDS])
-def test_readonly_commands_succeed_while_home_lock_held(
-        tmp_path, capsys, _seeded_home, argv):
+@pytest.mark.parametrize("argv", _READONLY_COMMANDS, ids=["-".join(a) for a in _READONLY_COMMANDS])
+def test_readonly_commands_succeed_while_home_lock_held(tmp_path, capsys, _seeded_home, argv):
     """Read-only diagnostics take no lock: against a held home they exit
     0 on the WAL snapshot (AUDIT-I02 split, now pinned per command)."""
     home = _seeded_home
@@ -433,10 +450,8 @@ def test_readonly_commands_succeed_while_home_lock_held(
     assert "Traceback" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("argv", _OWNED_COMMANDS,
-                         ids=["-".join(a) for a in _OWNED_COMMANDS])
-def test_owned_commands_refused_one_line_while_home_lock_held(
-        tmp_path, capsys, _seeded_home, argv):
+@pytest.mark.parametrize("argv", _OWNED_COMMANDS, ids=["-".join(a) for a in _OWNED_COMMANDS])
+def test_owned_commands_refused_one_line_while_home_lock_held(tmp_path, capsys, _seeded_home, argv):
     """Every mutating command against a held home: exit 2, one-line
     OMN-005 refusal, no traceback — refused BEFORE any mutable init."""
     home = _seeded_home
@@ -457,14 +472,34 @@ def test_owned_commands_refused_one_line_while_home_lock_held(
     assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("argv", [
-    ["briefing"], ["query-log"], ["consolidate"], ["check"],
-    ["compact"], ["skill", "list"], ["tenants"], ["schema"],
-    ["query-stats"], ["backup", "snap"],
-], ids=["briefing", "query-log", "consolidate", "check", "compact",
-        "skill-list", "tenants", "schema", "query-stats", "backup"])
-def test_corrupt_db_exits_2_for_remaining_command_classes(
-        tmp_path, capsys, _seeded_home, argv):
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["briefing"],
+        ["query-log"],
+        ["consolidate"],
+        ["check"],
+        ["compact"],
+        ["skill", "list"],
+        ["tenants"],
+        ["schema"],
+        ["query-stats"],
+        ["backup", "snap"],
+    ],
+    ids=[
+        "briefing",
+        "query-log",
+        "consolidate",
+        "check",
+        "compact",
+        "skill-list",
+        "tenants",
+        "schema",
+        "query-stats",
+        "backup",
+    ],
+)
+def test_corrupt_db_exits_2_for_remaining_command_classes(tmp_path, capsys, _seeded_home, argv):
     """Corrupt-DB contract extended to the classes the earlier pin
     (six commands) did not cover: exit 2, one-line, no traceback.
     Message text is sqlite's own (platform wording varies); the
@@ -495,8 +530,7 @@ def test_truncated_db_exits_2_without_traceback(tmp_path, capsys):
     data = (home / "omnidb.db").read_bytes()
     (home / "omnidb.db").write_bytes(data[: len(data) // 3])
 
-    for argv in (["stats"], ["recall", "cache"], ["remember", "x"],
-                 ["check"]):
+    for argv in (["stats"], ["recall", "cache"], ["remember", "x"], ["check"]):
         rc = cli.main(argv + ["--home", str(home)])
         out, err = capsys.readouterr()
         assert rc == 2, (argv, out, err)
@@ -504,28 +538,39 @@ def test_truncated_db_exits_2_without_traceback(tmp_path, capsys):
         assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("argv,argname", [
-    (["recall", "x", "--k", "abc"], "--k"),
-    (["recall", "x", "--k", "2.5"], "--k"),
-    (["recall", "x", "--as-of", "abc"], "--as-of"),
-    (["briefing", "--limit", "abc"], "--limit"),
-    (["query-log", "--limit", "abc"], "--limit"),
-    (["consolidate", "--hours", "abc"], "--hours"),
-    (["query-stats", "--hours", "abc"], "--hours"),
-    (["backup", "snap", "--keep", "abc"], "--keep"),
-    (["export", "o.jsonl", "--since-ms", "abc"], "--since-ms"),
-    (["serve-http", "--port", "abc"], "--port"),
-], ids=["k-str", "k-float-str", "as-of-str", "briefing-limit",
-        "query-log-limit", "consolidate-hours", "query-stats-hours",
-        "keep-str", "since-ms-str", "port-str"])
-def test_non_numeric_args_refused_by_argparse_at_exit_2(
-        tmp_path, capsys, _seeded_home, argv, argname):
+@pytest.mark.parametrize(
+    "argv,argname",
+    [
+        (["recall", "x", "--k", "abc"], "--k"),
+        (["recall", "x", "--k", "2.5"], "--k"),
+        (["recall", "x", "--as-of", "abc"], "--as-of"),
+        (["briefing", "--limit", "abc"], "--limit"),
+        (["query-log", "--limit", "abc"], "--limit"),
+        (["consolidate", "--hours", "abc"], "--hours"),
+        (["query-stats", "--hours", "abc"], "--hours"),
+        (["backup", "snap", "--keep", "abc"], "--keep"),
+        (["export", "o.jsonl", "--since-ms", "abc"], "--since-ms"),
+        (["serve-http", "--port", "abc"], "--port"),
+    ],
+    ids=[
+        "k-str",
+        "k-float-str",
+        "as-of-str",
+        "briefing-limit",
+        "query-log-limit",
+        "consolidate-hours",
+        "query-stats-hours",
+        "keep-str",
+        "since-ms-str",
+        "port-str",
+    ],
+)
+def test_non_numeric_args_refused_by_argparse_at_exit_2(tmp_path, capsys, _seeded_home, argv, argname):
     """Layer 1: argparse type=int/float refuses non-numeric text with
     its usage error (SystemExit 2). The store gate never sees it.
     Pinned so a future type= removal is a visible contract change."""
     argv = [a if a != "snap" else str(tmp_path / "snap") for a in argv]
-    argv = [a if a != "o.jsonl" else str(tmp_path / "o.jsonl")
-            for a in argv]
+    argv = [a if a != "o.jsonl" else str(tmp_path / "o.jsonl") for a in argv]
     with pytest.raises(SystemExit) as raised:
         cli.main(argv + ["--home", str(_seeded_home)])
     assert raised.value.code == 2
@@ -534,15 +579,17 @@ def test_non_numeric_args_refused_by_argparse_at_exit_2(
     assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("argv,fragment", [
-    (["recall", "x", "--k", "0"], "k must be"),
-    (["recall", "x", "--k", "-1"], "k must be"),
-    (["query-stats", "--hours", "nan"], "hours must be a finite"),
-    (["query-stats", "--hours", "inf"], "hours must be a finite"),
-], ids=["k-zero", "k-negative", "query-stats-hours-nan",
-        "query-stats-hours-inf"])
-def test_out_of_range_numerics_refused_by_store_gate(
-        tmp_path, capsys, _seeded_home, argv, fragment):
+@pytest.mark.parametrize(
+    "argv,fragment",
+    [
+        (["recall", "x", "--k", "0"], "k must be"),
+        (["recall", "x", "--k", "-1"], "k must be"),
+        (["query-stats", "--hours", "nan"], "hours must be a finite"),
+        (["query-stats", "--hours", "inf"], "hours must be a finite"),
+    ],
+    ids=["k-zero", "k-negative", "query-stats-hours-nan", "query-stats-hours-inf"],
+)
+def test_out_of_range_numerics_refused_by_store_gate(tmp_path, capsys, _seeded_home, argv, fragment):
     """Layer 2: values argparse accepts but the store refuses (k < 1,
     non-finite hours) exit 2 with the typed one-line message."""
     rc = cli.main(argv + ["--home", str(_seeded_home)])
@@ -552,18 +599,15 @@ def test_out_of_range_numerics_refused_by_store_gate(
     assert "Traceback" not in err
 
 
-@pytest.mark.parametrize("hours", ["nan", "inf", "-inf"],
-                         ids=["nan", "inf", "-inf"])
-def test_consolidate_nonfinite_hours_exits_2_without_traceback(
-        tmp_path, capsys, _seeded_home, hours):
+@pytest.mark.parametrize("hours", ["nan", "inf", "-inf"], ids=["nan", "inf", "-inf"])
+def test_consolidate_nonfinite_hours_exits_2_without_traceback(tmp_path, capsys, _seeded_home, hours):
     """The escape: `consolidate --hours nan` reached
     run_consolidation's `int((now - hours*3600)*1000)` and raised raw
     ValueError/OverflowError past cli.main's handled tuple (rc=1 +
     traceback). query-stats already gates hours finite at the store
     (store.query_stats -> _require_finite_score); consolidate must
     refuse the same way at the CLI seam."""
-    rc = cli.main(["consolidate", "--hours", hours,
-                   "--home", str(_seeded_home)])
+    rc = cli.main(["consolidate", "--hours", hours, "--home", str(_seeded_home)])
     out, err = capsys.readouterr()
     assert rc == 2, (out, err)
     assert "omnidb-server: error:" in err
