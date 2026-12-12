@@ -484,3 +484,23 @@ impact-per-effort. Check items off as they land; note the commit.
   hardening/embeddings/issue_fixes pass. Also this tick: process-
   concurrency sweep verified (`569b3a7`, tests-only, 13 passed on
   re-run); import confirmed aligned (round-15 brief is its live task).
+- [x] **Tick 53 (2026-12-12) — HttpGuard double-start defect fixed +
+  regression pins; both agents re-tasked.** Serve-http HTTP re-sweep
+  (`dd49b3a` pins, `2885f16` fix, `0e029e1` format): streamed-overflow
+  path emitted a SECOND `http.response.start` when the app had already
+  sent its start before the body crossed the cap — ASGI protocol
+  violation, corrupt exchange on a real socket; latent only because
+  FastMCP reads first. Fix: `response_started` latches only on
+  client-reaching starts; guard-413 owed only when none reached the
+  client; memory cap still enforced (app never sees overflow bytes).
+  Agent's first cut regressed the read-first shape (swallowed start
+  latched the flag) — caught by its own suite, corrected. Also probed
+  clean: OMN-005 carry verbatim, chunked/declared cap edges, tenant/IP
+  bucket independence both directions, Retry-After math. Main-session
+  verified: 58 passed across guard+live+auth, ruff clean. Import's
+  missing round-13 regression pins landed (`168128e`, fail pre-fix on
+  4e0bdb3, pass on b9498ab) — verified. Re-tasked: import → round 15
+  consolidation phase races (consolidation.py scope granted);
+  serve-http → stdio transport re-probe under typed-error regime.
+  Held: `168128e` (+ this entry); CI 48903324944 in flight on `31cadfc`
+  (monitor `br3plq9r3`).
