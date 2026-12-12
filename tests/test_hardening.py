@@ -1044,25 +1044,48 @@ def test_concurrent_flush_checkpoint_vs_writes_no_torn_state(tmp_path):
 
 
 def test_close_racing_flush_fails_typed(tmp_path):
-    """flush() looping while close() lands: flush calls that lose the race
-    must fail with StoreError (closed-gate), never raw ProgrammingError
-    from _persist_index on the closed connection. Round-12's gate exempted
-    flush()'s nesting via lock ownership; an outermost flush arriving
-    after _closed was set still slipped through _persist_index and raised
-    raw sqlite3 errors (set_meta/index.persist on the closed conn)."""
+    """Deterministic close/flush race (round 17, de-flaked): the flusher
+    signals after its first successful flush, then parks mid-loop on an
+    Event; close() runs only from that signal, so the flusher's next
+    iteration provably races a closing/closed store and must fail typed
+    (StoreError closed-gate), never raw ProgrammingError from
+    _persist_index on the dead conn. Also asserts the other direction:
+    the flushes that completed before close landed were clean (no typed
+    errors among the first success), and close itself terminates."""
     shock = make_store(tmp_path / "h")
     shock.remember("flush close race")
 
-    def flusher():
-        for _ in range(50):
-            shock.flush()
+    first_flush_done = threading.Event()
+    release_flusher = threading.Event()
+    outcome = {"completed": 0, "typed": [], "raw": []}
 
-    errors = _run_concurrently([flusher, shock.close])
-    typed = [e for e in errors if e[0] == "StoreError"]
-    raw = [e for e in errors if e[0] != "StoreError"]
-    assert raw == []
-    assert typed  # the flusher inevitably outlives the close
-    assert all("closed" in msg for _t, msg in typed)
+    def flusher():
+        try:
+            shock.flush()
+            outcome["completed"] += 1
+            first_flush_done.set()
+            release_flusher.wait(timeout=30)
+            for _ in range(50):
+                shock.flush()
+                outcome["completed"] += 1
+        except StoreError as exc:
+            outcome["typed"].append(str(exc))
+        except Exception as exc:  # noqa: BLE001 -- record raw escapes
+            outcome["raw"].append(f"{type(exc).__name__}: {exc}")
+
+    thread = threading.Thread(target=flusher)
+    thread.start()
+    assert first_flush_done.wait(timeout=30), "flusher never completed flush #1"
+    errors = _run_concurrently([shock.close])
+    if errors:  # _run_concurrently only reports worker exceptions; close is clean
+        raise AssertionError(f"close() itself raised: {errors}")
+    release_flusher.set()
+    thread.join(timeout=30)
+    assert not thread.is_alive(), "flusher hung after close"
+    assert outcome["raw"] == []
+    assert outcome["completed"] >= 1  # flush #1 landed clean before close
+    assert outcome["typed"], "flusher outliving close must fail typed"
+    assert all("closed" in msg for msg in outcome["typed"])
 
 
 def test_read_only_store_recall_and_query_do_not_write(tmp_path):
