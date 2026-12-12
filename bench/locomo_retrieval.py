@@ -26,6 +26,7 @@ temp file only when given a URL), writes a JSON summary if requested, and
 prints a compact table. It intentionally does not copy the dataset into the
 repository.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -93,8 +94,7 @@ def _metrics_for_ranks(ranks: list[int], ks: tuple[int, ...] = (1, 5, 10)) -> di
     out = {"n": len(ranks)}
     for k in ks:
         out[f"hit@{k}"] = round(sum(1 for r in ranks if 0 < r <= k) / len(ranks), 4)
-    out["mrr"] = round(
-        sum((1.0 / r) if r else 0.0 for r in ranks) / len(ranks), 4)
+    out["mrr"] = round(sum((1.0 / r) if r else 0.0 for r in ranks) / len(ranks), 4)
     return out
 
 
@@ -104,8 +104,14 @@ def _recall_at_k(retrieved: list[object], evidence: set[object], k: int) -> floa
     return len(set(retrieved[:k]) & evidence) / len(evidence)
 
 
-def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | None = None,
-             home_root: Path | None = None, progress_every: int = 0) -> dict:
+def evaluate(
+    dataset: list[dict],
+    *,
+    top_k: int = 10,
+    max_conversations: int | None = None,
+    home_root: Path | None = None,
+    progress_every: int = 0,
+) -> dict:
     """Run the turn-retrieval protocol and return a JSON-serialisable report."""
     if top_k < 10:
         raise ValueError("top_k must be at least 10 for the reported hit@10/recall@10")
@@ -148,8 +154,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                         session_items.append((int(match.group(1)), key, value))
                 for session_no, session_key, turns in sorted(session_items):
                     date_text = conversation.get(f"{session_key}_date_time")
-                    created_ms = _parse_session_ms(
-                        date_text if isinstance(date_text, str) else None)
+                    created_ms = _parse_session_ms(date_text if isinstance(date_text, str) else None)
                     for turn in turns:
                         if not isinstance(turn, dict):
                             continue
@@ -170,12 +175,16 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                         }
                         if isinstance(turn.get("img_url"), (str, list)):
                             metadata["img_url"] = turn.get("img_url")
-                        row = store.remember_many([{
-                            "content": content,
-                            "kind": "episodic",
-                            "metadata": metadata,
-                            **({"created_ms": created_ms} if created_ms is not None else {}),
-                        }])[0]
+                        row = store.remember_many(
+                            [
+                                {
+                                    "content": content,
+                                    "kind": "episodic",
+                                    "metadata": metadata,
+                                    **({"created_ms": created_ms} if created_ms is not None else {}),
+                                }
+                            ]
+                        )[0]
                         if dia_id is not None:
                             dia_to_memory[str(dia_id)] = int(row["id"])
                         conv_turns += 1
@@ -197,8 +206,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                     if not evidence_dias:
                         excluded_no_evidence += 1
                         continue
-                    evidence_ids = {
-                        dia_to_memory[d] for d in evidence_dias if d in dia_to_memory}
+                    evidence_ids = {dia_to_memory[d] for d in evidence_dias if d in dia_to_memory}
                     missing_evidence_refs += len(evidence_dias) - len(evidence_ids)
                     if not evidence_ids:
                         continue
@@ -207,9 +215,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                         continue
                     hits = store.recall(question, k=top_k)
                     retrieved_ids = [int(h["id"]) for h in hits]
-                    first_rank = next(
-                        (i + 1 for i, mid in enumerate(retrieved_ids)
-                         if mid in evidence_ids), 0)
+                    first_rank = next((i + 1 for i, mid in enumerate(retrieved_ids) if mid in evidence_ids), 0)
                     ranks.append(first_rank)
                     recall5.append(_recall_at_k(retrieved_ids, evidence_ids, 5))
                     recall10.append(_recall_at_k(retrieved_ids, evidence_ids, 10))
@@ -218,19 +224,23 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
                     per_category_recall5[cat].append(recall5[-1])
                     per_category_recall10[cat].append(recall10[-1])
                     evaluated += 1
-                conversations.append({
-                    "sample_id": sample_id,
-                    "turns": conv_turns,
-                    "evaluated_questions": evaluated,
-                    **_metrics_for_ranks(ranks),
-                    "recall@5": round(sum(recall5) / len(recall5), 4) if recall5 else 0.0,
-                    "recall@10": round(sum(recall10) / len(recall10), 4) if recall10 else 0.0,
-                })
+                conversations.append(
+                    {
+                        "sample_id": sample_id,
+                        "turns": conv_turns,
+                        "evaluated_questions": evaluated,
+                        **_metrics_for_ranks(ranks),
+                        "recall@5": round(sum(recall5) / len(recall5), 4) if recall5 else 0.0,
+                        "recall@10": round(sum(recall10) / len(recall10), 4) if recall10 else 0.0,
+                    }
+                )
             if progress_every > 0 and (ci + 1) % progress_every == 0:
                 print(
                     f"[locomo] conversations={ci + 1}/{len(records)} "
                     f"turns={total_turns} elapsed_s={time.perf_counter() - started:.1f}",
-                    file=sys.stderr, flush=True)
+                    file=sys.stderr,
+                    flush=True,
+                )
     finally:
         if tmp is not None:
             # Windows can keep SQLite/WAL handles briefly after close; temp
@@ -247,12 +257,12 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
     for cat in sorted(per_category_ranks):
         categories[cat] = {
             **_metrics_for_ranks(per_category_ranks[cat]),
-            "recall@5": round(
-                sum(per_category_recall5[cat]) / len(per_category_recall5[cat]), 4)
-            if per_category_recall5[cat] else 0.0,
-            "recall@10": round(
-                sum(per_category_recall10[cat]) / len(per_category_recall10[cat]), 4)
-            if per_category_recall10[cat] else 0.0,
+            "recall@5": round(sum(per_category_recall5[cat]) / len(per_category_recall5[cat]), 4)
+            if per_category_recall5[cat]
+            else 0.0,
+            "recall@10": round(sum(per_category_recall10[cat]) / len(per_category_recall10[cat]), 4)
+            if per_category_recall10[cat]
+            else 0.0,
         }
     overall = {
         **_metrics_for_ranks(all_ranks),
@@ -265,8 +275,7 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
         "dataset_source": "snap-research/locomo data/locomo10.json (CC-BY-NC-4.0)",
         "embedder": embedder_name,
         "embedder_note": (
-            "Uses the store config resolved in this environment; report the "
-            "embedder with any published numbers."
+            "Uses the store config resolved in this environment; report the embedder with any published numbers."
         ),
         "conversations": conversations,
         "totals": {
@@ -283,29 +292,78 @@ def evaluate(dataset: list[dict], *, top_k: int = 10, max_conversations: int | N
     }
 
 
+def _fail(message: str) -> int:
+    """One-line operator refusal (tick 54): bench CLIs share cli.main's
+    boundary contract — a bad dataset path, malformed JSON, an
+    out-of-range --top-k, an unwritable --out or an unusable embedder
+    is exit 2 with the fault named, never a traceback."""
+    print(f"error: {message}", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True,
-                        help="path to locomo10.json or an https URL")
+    parser.add_argument("--dataset", required=True, help="path to locomo10.json or an https URL")
     parser.add_argument("--out", help="write the JSON report to this path")
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--max-conversations", type=int)
     parser.add_argument("--home-root", help="directory for per-conversation homes")
-    parser.add_argument("--progress-every", type=int, default=0,
-                        help="print progress to stderr every N conversations")
+    parser.add_argument("--progress-every", type=int, default=0, help="print progress to stderr every N conversations")
     args = parser.parse_args(argv)
 
-    report = evaluate(
-        _load_dataset(args.dataset), top_k=args.top_k,
-        max_conversations=args.max_conversations,
-        home_root=Path(args.home_root) if args.home_root else None,
-        progress_every=args.progress_every)
+    try:
+        dataset = _load_dataset(args.dataset)
+    except FileNotFoundError:
+        return _fail(f"dataset not found: {args.dataset}")
+    except IsADirectoryError:
+        return _fail(f"dataset path is a directory: {args.dataset}")
+    except PermissionError as exc:
+        return _fail(f"cannot read dataset {args.dataset}: {exc}")
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        return _fail(f"dataset is not valid JSON ({args.dataset}): {exc}")
+    except ValueError as exc:  # not-a-list shape refusal from _load_dataset
+        return _fail(f"invalid dataset ({args.dataset}): {exc}")
+    except OSError as exc:  # URL fetch failures (URLError subclasses OSError)
+        return _fail(f"cannot load dataset {args.dataset}: {exc}")
+
+    try:
+        report = evaluate(
+            dataset,
+            top_k=args.top_k,
+            max_conversations=args.max_conversations,
+            home_root=Path(args.home_root) if args.home_root else None,
+            progress_every=args.progress_every,
+        )
+    except ValueError as exc:  # top_k guard
+        return _fail(str(exc))
+    except Exception as exc:  # store/config/embedder faults (typed taxonomy)
+        from omnidb_server.config import ConfigError
+        from omnidb_server.db import DbError
+        from omnidb_server.embeddings import EmbeddingError
+        from omnidb_server.store import StoreError
+        from omnidb_server.vector_index import VectorIndexError
+
+        if not isinstance(exc, (StoreError, DbError, EmbeddingError, VectorIndexError, ConfigError, OSError)):
+            raise
+        return _fail(str(exc))
+
     if args.out:
-        Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        try:
+            Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        except OSError as exc:
+            return _fail(f"cannot write report to {args.out}: {exc}")
     print("LoCoMo turn-retrieval smoke (NOT QA accuracy)")
-    print(json.dumps({"totals": report["totals"], "overall": report["overall"],
-                      "by_category": report["by_category"],
-                      "took_s": report["took_s"]}, indent=2))
+    print(
+        json.dumps(
+            {
+                "totals": report["totals"],
+                "overall": report["overall"],
+                "by_category": report["by_category"],
+                "took_s": report["took_s"],
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

@@ -26,6 +26,7 @@ Protocol
 Run with the hashing embedder for the offline floor, or
 ``OMNIDB_EMBEDDER=fastembed`` for the semantic path.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -49,8 +50,13 @@ def _parse_ts_ms(value) -> int | None:
     if not isinstance(value, str) or not value.strip():
         return None
     text = value.strip()
-    for fmt in ("%Y/%m/%d (%a) %H:%M", "%Y/%m/%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S",
-                "%Y/%m/%d (%a) %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+    for fmt in (
+        "%Y/%m/%d (%a) %H:%M",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y/%m/%d (%a) %H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+    ):
         try:
             dt = datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
             return int(dt.timestamp() * 1000)
@@ -99,12 +105,10 @@ def _session_text(turns: list) -> str:
     return "\n".join(lines)
 
 
-def _metrics(ranks: list[int], recalls5: list[float],
-             recalls10: list[float]) -> dict:
+def _metrics(ranks: list[int], recalls5: list[float], recalls10: list[float]) -> dict:
     n = len(ranks)
     if n == 0:
-        return {"n": 0, "hit@1": 0.0, "hit@5": 0.0, "hit@10": 0.0,
-                "recall@5": 0.0, "recall@10": 0.0, "mrr": 0.0}
+        return {"n": 0, "hit@1": 0.0, "hit@5": 0.0, "hit@10": 0.0, "recall@5": 0.0, "recall@10": 0.0, "mrr": 0.0}
     return {
         "n": n,
         "hit@1": round(sum(1 for r in ranks if 0 < r <= 1) / n, 4),
@@ -116,10 +120,14 @@ def _metrics(ranks: list[int], recalls5: list[float],
     }
 
 
-def evaluate(dataset, *, top_k: int = 10,
-             max_instances: int | None = None,
-             home_root: Path | None = None,
-             progress_every: int = 0) -> dict:
+def evaluate(
+    dataset,
+    *,
+    top_k: int = 10,
+    max_instances: int | None = None,
+    home_root: Path | None = None,
+    progress_every: int = 0,
+) -> dict:
     """Run the session-retrieval protocol; returns a JSON-serialisable report.
 
     ``dataset`` is any iterable of instance records (a list is fine for tests;
@@ -157,13 +165,11 @@ def evaluate(dataset, *, top_k: int = 10,
             if qid.endswith("_abs"):
                 skipped_abstention += 1
                 continue
-            answer_sessions = {str(s) for s in
-                                 (record.get("answer_session_ids") or [])}
+            answer_sessions = {str(s) for s in (record.get("answer_session_ids") or [])}
             if not answer_sessions:
                 skipped_no_evidence += 1
                 continue
-            session_ids = [str(s) for s in
-                           (record.get("haystack_session_ids") or [])]
+            session_ids = [str(s) for s in (record.get("haystack_session_ids") or [])]
             sessions = record.get("haystack_sessions") or []
             dates = record.get("haystack_dates") or []
             if len(sessions) != len(session_ids):
@@ -183,47 +189,50 @@ def evaluate(dataset, *, top_k: int = 10,
                         continue
                     date_text = dates[i] if i < len(dates) else None
                     created_ms = _parse_ts_ms(date_text)
-                    row = store.remember_many([{
-                        "content": text,
-                        "kind": "episodic",
-                        "metadata": {
-                            "source": "longmemeval_s",
-                            "question_id": qid,
-                            "session_id": sid,
-                            "session_date": date_text,
-                            "turn_count": len(turns) if isinstance(turns, list) else 0,
-                        },
-                        **({"created_ms": created_ms}
-                           if created_ms is not None else {}),
-                    }])[0]
+                    row = store.remember_many(
+                        [
+                            {
+                                "content": text,
+                                "kind": "episodic",
+                                "metadata": {
+                                    "source": "longmemeval_s",
+                                    "question_id": qid,
+                                    "session_id": sid,
+                                    "session_date": date_text,
+                                    "turn_count": len(turns) if isinstance(turns, list) else 0,
+                                },
+                                **({"created_ms": created_ms} if created_ms is not None else {}),
+                            }
+                        ]
+                    )[0]
                     sid_to_memory[sid] = int(row["id"])
                 store.flush()
                 total_sessions += len(sid_to_memory)
 
-                evidence_ids = {sid_to_memory[s] for s in answer_sessions
-                                if s in sid_to_memory}
+                evidence_ids = {sid_to_memory[s] for s in answer_sessions if s in sid_to_memory}
                 question = str(record.get("question") or "").strip()
                 if not evidence_ids or not question:
                     continue
                 hits = store.recall(question, k=top_k)
                 retrieved = [int(h["id"]) for h in hits]
-                rank = next((i + 1 for i, mid in enumerate(retrieved)
-                             if mid in evidence_ids), 0)
+                rank = next((i + 1 for i, mid in enumerate(retrieved) if mid in evidence_ids), 0)
                 r5 = len(set(retrieved[:5]) & evidence_ids) / len(evidence_ids)
                 r10 = len(set(retrieved[:10]) & evidence_ids) / len(evidence_ids)
                 qtype = str(record.get("question_type") or "unknown")
                 by_type_ranks[qtype].append(rank)
                 by_type_r5[qtype].append(r5)
                 by_type_r10[qtype].append(r10)
-                instances.append({"question_id": qid, "question_type": qtype,
-                                  "sessions": len(sid_to_memory),
-                                  "first_hit_rank": rank})
+                instances.append(
+                    {"question_id": qid, "question_type": qtype, "sessions": len(sid_to_memory), "first_hit_rank": rank}
+                )
             if progress_every > 0 and records_seen % progress_every == 0:
                 print(
                     f"[longmemeval] records={records_seen} "
                     f"evaluated={len(instances)} sessions={total_sessions} "
                     f"elapsed_s={time.perf_counter() - started:.1f}",
-                    file=sys.stderr, flush=True)
+                    file=sys.stderr,
+                    flush=True,
+                )
     finally:
         if tmp is not None:
             try:
@@ -247,34 +256,83 @@ def evaluate(dataset, *, top_k: int = 10,
             "skipped_no_evidence": skipped_no_evidence,
         },
         "overall": _metrics(all_ranks, all_r5, all_r10),
-        "by_type": {t: _metrics(by_type_ranks[t], by_type_r5[t], by_type_r10[t])
-                    for t in sorted(by_type_ranks)},
+        "by_type": {t: _metrics(by_type_ranks[t], by_type_r5[t], by_type_r10[t]) for t in sorted(by_type_ranks)},
         "instances": instances,
         "took_s": round(time.perf_counter() - started, 2),
     }
 
 
+def _fail(message: str) -> int:
+    """One-line operator refusal (tick 54): bench CLIs share cli.main's
+    boundary contract — a bad dataset path, malformed JSON, an
+    out-of-range --top-k, an unwritable --out or an unusable embedder
+    is exit 2 with the fault named, never a traceback."""
+    print(f"error: {message}", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True,
-                        help="path to longmemeval_s_cleaned.json")
+    parser.add_argument("--dataset", required=True, help="path to longmemeval_s_cleaned.json")
     parser.add_argument("--out", help="write the JSON report to this path")
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--max-instances", type=int)
     parser.add_argument("--home-root", help="directory for per-instance homes")
-    parser.add_argument("--progress-every", type=int, default=0,
-                        help="print progress to stderr every N records")
+    parser.add_argument("--progress-every", type=int, default=0, help="print progress to stderr every N records")
     args = parser.parse_args(argv)
-    report = evaluate(iter_dataset(args.dataset), top_k=args.top_k,
-                      max_instances=args.max_instances,
-                      home_root=Path(args.home_root) if args.home_root else None,
-                      progress_every=args.progress_every)
+
+    # The dataset is a stream (277MB); faults surface lazily during
+    # evaluate(), so the typed boundary wraps the whole run and
+    # distinguishes dataset-shape faults (JSON errors, the missing
+    # '[' substring guard) from store/config/embedder faults.
+    try:
+        report = evaluate(
+            iter_dataset(args.dataset),
+            top_k=args.top_k,
+            max_instances=args.max_instances,
+            home_root=Path(args.home_root) if args.home_root else None,
+            progress_every=args.progress_every,
+        )
+    except FileNotFoundError:
+        return _fail(f"dataset not found: {args.dataset}")
+    except IsADirectoryError:
+        return _fail(f"dataset path is a directory: {args.dataset}")
+    except PermissionError as exc:
+        return _fail(f"cannot read dataset {args.dataset}: {exc}")
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        return _fail(f"dataset is not valid JSON ({args.dataset}): {exc}")
+    except ValueError as exc:  # top_k guard; 'substring not found' = no '['
+        if str(exc) == "substring not found":
+            return _fail(f"dataset is not a JSON array ({args.dataset})")
+        return _fail(str(exc))
+    except Exception as exc:  # store/config/embedder faults (typed taxonomy)
+        from omnidb_server.config import ConfigError
+        from omnidb_server.db import DbError
+        from omnidb_server.embeddings import EmbeddingError
+        from omnidb_server.store import StoreError
+        from omnidb_server.vector_index import VectorIndexError
+
+        if not isinstance(exc, (StoreError, DbError, EmbeddingError, VectorIndexError, ConfigError, OSError)):
+            raise
+        return _fail(str(exc) or repr(exc))
+
     if args.out:
-        Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        try:
+            Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        except OSError as exc:
+            return _fail(f"cannot write report to {args.out}: {exc}")
     print("LongMemEval-S session-retrieval smoke (NOT QA accuracy)")
-    print(json.dumps({"totals": report["totals"], "overall": report["overall"],
-                      "by_type": report["by_type"],
-                      "took_s": report["took_s"]}, indent=2))
+    print(
+        json.dumps(
+            {
+                "totals": report["totals"],
+                "overall": report["overall"],
+                "by_type": report["by_type"],
+                "took_s": report["took_s"],
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

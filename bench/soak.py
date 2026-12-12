@@ -57,6 +57,20 @@ def _cycle_content(i: int) -> str:
     return f"soak entry {i} covering " + " ".join(words)
 
 
+def _write_output(path: Path, text: str) -> bool:
+    """Write the report, or refuse one-line (tick 54): an unwritable
+    --output must not traceback after a full run — the operator gets
+    exit 2 naming the path, same boundary contract as the other
+    bench CLIs. The run's evidence is in stdout either way (main
+    prints the full report before returning)."""
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"error: cannot write report to {path}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def _p95(values_ms: list[float]) -> float:
     ordered = sorted(values_ms)
     rank = min(int(0.95 * (len(ordered) - 1)), len(ordered) - 1)
@@ -95,8 +109,11 @@ def _make_rss_reader():
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
 
         class _PMC(ctypes.Structure):
-            _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
-                        *[(f"Field{i}", ctypes.c_size_t) for i in range(8)]]
+            _fields_ = [
+                ("cb", ctypes.c_ulong),
+                ("PageFaultCount", ctypes.c_ulong),
+                *[(f"Field{i}", ctypes.c_size_t) for i in range(8)],
+            ]
 
         def read() -> int:
             pmc = _PMC()
@@ -113,16 +130,21 @@ def _make_rss_reader():
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="OmniDB soak: bounded-live stability or growth scaling")
-    parser.add_argument("--minutes", type=float, default=2,
-                        help="duration cap in minutes (0 < minutes <= 60)")
-    parser.add_argument("--iterations", type=int, default=None,
-                        help="optional completed-iteration cap; 14 API operations each")
+    parser.add_argument("--minutes", type=float, default=2, help="duration cap in minutes (0 < minutes <= 60)")
+    parser.add_argument(
+        "--iterations", type=int, default=None, help="optional completed-iteration cap; 14 API operations each"
+    )
     parser.add_argument("--backend", choices=("brute", "hnsw"), default="brute")
-    parser.add_argument("--workload", choices=("stability", "growth"), default="stability",
-                        help="stability: bounded live set with the diagnostic gates; "
-                             "growth: monotonic live-set scaling evidence, no gate")
-    parser.add_argument("--growth-cap", type=int, default=4000,
-                        help="growth workload: stop once live rows reach this count")
+    parser.add_argument(
+        "--workload",
+        choices=("stability", "growth"),
+        default="stability",
+        help="stability: bounded live set with the diagnostic gates; "
+        "growth: monotonic live-set scaling evidence, no gate",
+    )
+    parser.add_argument(
+        "--growth-cap", type=int, default=4000, help="growth workload: stop once live rows reach this count"
+    )
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args(argv)
     if not 0 < args.minutes <= 60:
@@ -133,7 +155,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--growth-cap must exceed the 110-row seed")
     if args.output is None:
         args.output = Path(__file__).with_name(
-            "growth-results.txt" if args.workload == "growth" else "soak-results-v2.txt")
+            "growth-results.txt" if args.workload == "growth" else "soak-results-v2.txt"
+        )
     if args.output.resolve() == Path(__file__).with_name("soak-results.txt").resolve():
         parser.error("the historical soak-results.txt must not be overwritten")
 
@@ -172,8 +195,11 @@ def main(argv: list[str] | None = None) -> int:
         home = Path(directory)
         cfg = Config(home=home, embedder="hashing", vector_index=args.backend)
         emb = TimedEmbedder()
-        index = (BruteForceIndex(home / "vectors.npz", emb.dim) if args.backend == "brute"
-                 else HnswlibIndex(home / "index.hnsw", emb.dim))
+        index = (
+            BruteForceIndex(home / "vectors.npz", emb.dim)
+            if args.backend == "brute"
+            else HnswlibIndex(home / "index.hnsw", emb.dim)
+        )
         store = TimedStore(dbmod.connect(home), emb, index, cfg)
         try:
             ring = deque(store.remember(_cycle_content(i))["id"] for i in range(live_target))
@@ -245,10 +271,10 @@ def main(argv: list[str] | None = None) -> int:
                     f"flush_total_ms: {sum(flush_ms):.3f}",
                     f"embedding_calls: {len(embedding_ms)}",
                     f"embedding_total_ms: {sum(embedding_ms):.3f}",
-                    f"rss_start_mb: {rss_first / 1024 ** 2:.3f}" if rss_first else "rss_start_mb: n/a",
-                    f"rss_peak_mb: {rss_peak / 1024 ** 2:.3f}" if rss_peak else "rss_peak_mb: n/a",
+                    f"rss_start_mb: {rss_first / 1024**2:.3f}" if rss_first else "rss_start_mb: n/a",
+                    f"rss_peak_mb: {rss_peak / 1024**2:.3f}" if rss_peak else "rss_peak_mb: n/a",
                     f"wal_peak_bytes: {wal_max}",
-                    f"wal_max_mb: {wal_max / 1024 ** 2:.3f}",
+                    f"wal_max_mb: {wal_max / 1024**2:.3f}",
                 ]
                 for lo, hi in zip(boundaries, boundaries[1:]):
                     samples = [ms for n, ms in recall_points if lo <= n < hi]
@@ -256,13 +282,15 @@ def main(argv: list[str] | None = None) -> int:
                         lines.append(f"recall_p50_ms_{lo}_to_{hi}: {statistics.median(samples):.3f}")
                         lines.append(f"recall_p95_ms_{lo}_to_{hi}: {_p95(samples):.3f}")
                         lines.append(f"recall_count_{lo}_to_{hi}: {len(samples)}")
-                args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                if not _write_output(args.output, "\n".join(lines) + "\n"):
+                    print("\n".join(lines))
+                    return 2
                 print(f"wrote {args.output}")
                 print("\n".join(lines))
                 return 0
 
             started = time.perf_counter()
-            while (iterations == 0 or time.perf_counter() - started < args.minutes * 60):
+            while iterations == 0 or time.perf_counter() - started < args.minutes * 60:
                 if args.iterations is not None and iterations >= args.iterations:
                     break
                 oldest = [ring.popleft() for _ in range(11)]
@@ -341,18 +369,24 @@ def main(argv: list[str] | None = None) -> int:
         f"p95_first_third_ms: {p95_first:.3f}",
         f"p95_last_third_ms: {p95_last:.3f}",
         f"p95_ratio: {p95_last / p95_first:.3f}",
-        f"rss_start_mb: {rss_first / 1024 ** 2:.3f}" if rss_first else "rss_start_mb: n/a",
-        f"rss_peak_mb: {rss_peak / 1024 ** 2:.3f}" if rss_peak else "rss_peak_mb: n/a",
+        f"rss_start_mb: {rss_first / 1024**2:.3f}" if rss_first else "rss_start_mb: n/a",
+        f"rss_peak_mb: {rss_peak / 1024**2:.3f}" if rss_peak else "rss_peak_mb: n/a",
         f"wal_peak_bytes: {wal_max}",
-        f"wal_max_mb: {wal_max / 1024 ** 2:.3f}",
+        f"wal_max_mb: {wal_max / 1024**2:.3f}",
         "resource_sampling: WAL after each API call; RSS after each iteration and final flush",
         f"validation_gate_passed: {stable}",
     ]
     for name, values in timings.items():
-        lines.extend((f"{name}_count: {len(values)}",
-                      f"{name}_p50_ms: {statistics.median(values):.3f}",
-                      f"{name}_p95_ms: {_p95(values):.3f}"))
-    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        lines.extend(
+            (
+                f"{name}_count: {len(values)}",
+                f"{name}_p50_ms: {statistics.median(values):.3f}",
+                f"{name}_p95_ms: {_p95(values):.3f}",
+            )
+        )
+    if not _write_output(args.output, "\n".join(lines) + "\n"):
+        print("\n".join(lines))
+        return 2
     print(f"wrote {args.output}")
     print("\n".join(lines))
     return 0 if stable else 1
