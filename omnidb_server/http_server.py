@@ -36,6 +36,7 @@ from "self-inflicted" to a real cross-tenant DoS for exactly this reason.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -44,6 +45,65 @@ from .tenancy import TenantError, TenantRegistry, load_registry
 # Where a resolved tenant is stashed on the MCP access token. A private claim
 # name so it cannot collide with a standard OAuth claim.
 _TENANT_CLAIM = "omnidb_tenant"
+
+
+def _validate_startup(store, registry, host, port) -> None:
+    """Refuse hostile startup inputs typed, before anything is built or
+    printed (wiring boundary pass).
+
+    `run_http` previously forwarded host/port straight into FastMCP's
+    pydantic Settings (a raw ValidationError for None, silent coercion
+    for "8765"/8765.0/True, and acceptance of -1/99999 -- which then
+    printed a "serving http://host:99999" banner and died inside
+    uvicorn's asyncio runner). An empty registry started a listener
+    whose banner read "tenants=0 keys=0" as if healthy. And direct
+    Config(...) construction skips the load-path range checks, so a
+    non-positive body cap would 413 every request forever -- a silent
+    outage that must be a startup refusal instead.
+
+    Taxonomy: TenantError, the startup-refusal class `_cmd_serve_http`
+    already surfaces (build_registry). Tool methods are deliberately
+    NOT preflighted: handlers resolve attributes per call, so a bare
+    store reaches serving and a missing method is a per-call isError --
+    preflighting twelve methods would duplicate attach_tools' surface.
+    """
+    if not isinstance(host, str) or not host.strip():
+        raise TenantError(
+            "serve-http host must be a non-empty string (got "
+            f"{host!r}); use 127.0.0.1 for loopback or 0.0.0.0 for an "
+            "explicit wildcard bind"
+        )
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+        raise TenantError(f"serve-http port must be an integer in [0, 65535] (got {port!r}); 0 means an ephemeral port")
+    if not isinstance(registry, TenantRegistry):
+        raise TenantError(f"serve-http registry must be a TenantRegistry (got {type(registry).__name__})")
+    if len(registry) == 0:
+        raise TenantError(
+            "serve-http requires at least one tenant credential. Set `tenants` "
+            "in omnidb.toml, write <home>/tenants.json, or run "
+            "`omnidb-server tenant-key` to generate one. Refusing to start an "
+            "unauthenticated multi-tenant listener."
+        )
+    if store is None or not hasattr(store, "_home"):
+        raise TenantError("serve-http store must provide _home() (got a store without one)")
+    if not hasattr(store, "cfg"):
+        raise TenantError("serve-http store must carry cfg (got a store without one)")
+    cfg = store.cfg
+    cap = getattr(cfg, "http_max_body_bytes", None)
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise TenantError(f"config value http_max_body_bytes must be a positive integer (got {cap!r})")
+    for name in ("http_rate_per_minute", "http_ip_rate_per_minute"):
+        rate = getattr(cfg, name, None)
+        if (
+            isinstance(rate, bool)
+            or not isinstance(rate, (int, float))
+            or rate != rate
+            or rate in (float("inf"), float("-inf"))
+            or rate < 0
+        ):
+            raise TenantError(
+                f"config value {name} must be a finite number >= 0 (got {rate!r}); 0 disables the limiter"
+            )
 
 
 def _mcp_access_token_type():
@@ -58,8 +118,7 @@ def _mcp_access_token_type():
         return AccessToken
     except ImportError as exc:  # pragma: no cover - dependency guard
         raise RuntimeError(
-            "the installed mcp build has no server auth support; "
-            "serve-http needs it, stdio does not"
+            "the installed mcp build has no server auth support; serve-http needs it, stdio does not"
         ) from exc
 
 
@@ -80,12 +139,25 @@ class TenantTokenVerifier:
         Returning None is the framework's "unauthenticated" signal and produces
         a 401. Raising would surface as a 500, which would tell an attacker
         that the token was *recognised but rejected* — a different oracle.
+
+        Non-string tokens are simply unknown credentials -> None. A
+        registry that explodes or resolves to a non-string/blank tenant
+        is an internal wiring fault, not a credential verdict: it raises
+        TenantError (the refusal class every other startup/identity
+        failure here uses), so the failure is diagnosable as ours rather
+        than leaking as a 500 or a pydantic ValidationError.
         """
         _AccessToken = _mcp_access_token_type()
+        if not isinstance(token, str):
+            return None
         try:
             tenant = self._registry.resolve(token)
         except TenantError:
             return None
+        except Exception as exc:
+            raise TenantError(f"tenant registry failed to resolve a credential: {exc}") from exc
+        if not isinstance(tenant, str) or not tenant.strip():
+            raise TenantError(f"tenant registry resolved a credential to an invalid tenant (got {tenant!r})")
         # expires_at=None: OmniDB keys do not expire on their own. Rotation is
         # the lifecycle. A fabricated far-future expiry would be a lie that
         # clients might cache against.
@@ -122,11 +194,19 @@ def current_tenant(default: str | None = None) -> str:
         if default is None:
             raise TenantError("no access token on this request")
         return default
-    tenant = (getattr(token, "claims", None) or {}).get(_TENANT_CLAIM)
-    if not tenant:
-        # A token that authenticated but carries no tenant claim means the
-        # verifier was bypassed or a different auth backend is wired in. Either
-        # way this request has no tenant and must not run unscoped.
+    try:
+        tenant = (getattr(token, "claims", None) or {}).get(_TENANT_CLAIM)
+    except Exception:
+        # A claims mapping that explodes on access is a broken token, not
+        # an identity: refuse exactly like a claimless token.
+        tenant = None
+    if not isinstance(tenant, str) or not tenant.strip():
+        # A token that authenticated but carries no usable tenant claim
+        # (absent, blank, or a non-string smuggled by a foreign verifier)
+        # means the verifier was bypassed or a different auth backend is
+        # wired in. Either way this request has no tenant and must not
+        # run unscoped -- and an int/bool claim must never leak downstream
+        # as a "tenant".
         raise TenantError("access token carries no tenant claim")
     return tenant
 
@@ -161,7 +241,11 @@ def build_registry(home, config_tenants: dict | None = None) -> TenantRegistry:
     Called only by `serve-http`. stdio uses `tenancy.single_tenant()` and is
     unaffected.
     """
-    registry = load_registry(home, config_tenants)
+    if not isinstance(home, (str, Path)):
+        raise TenantError(
+            f"serve-http home must be a path (got {type(home).__name__}); pass the configured home directory"
+        )
+    registry = load_registry(Path(home), config_tenants)
     if len(registry) == 0:
         raise TenantError(
             "serve-http requires at least one tenant credential. Set `tenants` "
@@ -189,6 +273,8 @@ def run_http(
     `mcp.run()` offers no middleware seam, and an unguarded listener is an
     unbounded-body, unthrottled one.
     """
+    _validate_startup(store, registry, host, port)
+
     from mcp.server.fastmcp import FastMCP
 
     token_verifier, auth_settings = build_auth(registry)
@@ -219,7 +305,8 @@ def run_http(
 
     cfg = store.cfg
     guarded = HttpGuard(
-        mcp.streamable_http_app(), registry,
+        mcp.streamable_http_app(),
+        registry,
         max_body_bytes=cfg.http_max_body_bytes,
         tenant_per_minute=cfg.http_rate_per_minute,
         ip_per_minute=cfg.http_ip_rate_per_minute,

@@ -94,9 +94,10 @@ from omnidb_server.tenancy import TenantError, TenantKey, TenantRegistry, hash_k
 
 
 def _registry(*tenants):
-    return TenantRegistry(keys=tuple(
-        TenantKey(digest=hash_key(f"{t}-key"), tenant=t) for t in tenants
-    ) or (TenantKey(digest=hash_key("acme-key"), tenant="acme"),))
+    return TenantRegistry(
+        keys=tuple(TenantKey(digest=hash_key(f"{t}-key"), tenant=t) for t in tenants)
+        or (TenantKey(digest=hash_key("acme-key"), tenant="acme"),)
+    )
 
 
 def _store(**cfg_kwargs):
@@ -119,6 +120,7 @@ def uvicorn_spy(monkeypatch):
 
 # --- startup input gates --------------------------------------------------------
 
+
 @pytest.mark.parametrize("bad_host", [None, 123, 1.5, True, b"127.0.0.1", ["127.0.0.1"]])
 def test_run_http_non_str_host_refused_typed(uvicorn_spy, bad_host):
     with pytest.raises(TenantError, match="host"):
@@ -137,8 +139,7 @@ def test_run_http_blank_host_refused_typed(uvicorn_spy, blank_host):
     assert "app" not in uvicorn_spy
 
 
-@pytest.mark.parametrize("bad_port", ["8765", 8765.0, 8765.5, None, True, False,
-                                      -1, -100, 65536, 99999])
+@pytest.mark.parametrize("bad_port", ["8765", 8765.0, 8765.5, None, True, False, -1, -100, 65536, 99999])
 def test_run_http_bad_port_refused_typed(uvicorn_spy, bad_port):
     with pytest.raises(TenantError, match="port"):
         run_http(_store(), _registry(), host="127.0.0.1", port=bad_port)
@@ -216,6 +217,7 @@ def test_run_http_negative_ip_rate_refused_typed(uvicorn_spy):
 
 # --- guard wiring: exactly one guard, cfg limits verbatim -----------------------
 
+
 def test_run_http_wraps_app_in_guard_with_documented_defaults(uvicorn_spy):
     run_http(_store(), _registry(), host="127.0.0.1", port=8765)
     app = uvicorn_spy["app"]
@@ -228,9 +230,10 @@ def test_run_http_wraps_app_in_guard_with_documented_defaults(uvicorn_spy):
 
 def test_run_http_custom_cfg_limits_flow_through(uvicorn_spy):
     run_http(
-        _store(http_max_body_bytes=123, http_rate_per_minute=7.0,
-               http_ip_rate_per_minute=3.0),
-        _registry(), host="127.0.0.1", port=8765,
+        _store(http_max_body_bytes=123, http_rate_per_minute=7.0, http_ip_rate_per_minute=3.0),
+        _registry(),
+        host="127.0.0.1",
+        port=8765,
     )
     app = uvicorn_spy["app"]
     assert isinstance(app, HttpGuard)
@@ -242,7 +245,9 @@ def test_run_http_custom_cfg_limits_flow_through(uvicorn_spy):
 def test_run_http_zero_rates_disable_limiters_not_the_cap(uvicorn_spy):
     run_http(
         _store(http_rate_per_minute=0.0, http_ip_rate_per_minute=0.0),
-        _registry(), host="127.0.0.1", port=8765,
+        _registry(),
+        host="127.0.0.1",
+        port=8765,
     )
     app = uvicorn_spy["app"]
     assert app.tenant_limiter.per_minute == 0.0
@@ -262,6 +267,7 @@ def test_run_http_bare_store_reaches_serving(uvicorn_spy):
 
 # --- build_registry home gate ----------------------------------------------------
 
+
 @pytest.mark.parametrize("bad_home", [None, 123, 1.5])
 def test_build_registry_bad_home_refused_typed(tmp_path, bad_home):
     with pytest.raises(TenantError, match="home"):
@@ -271,6 +277,7 @@ def test_build_registry_bad_home_refused_typed(tmp_path, bad_home):
 
 
 # --- verifier edges ---------------------------------------------------------------
+
 
 @pytest.mark.parametrize("bad_token", [None, 123, b"secret", 1.5, ["x"]])
 def test_verifier_non_str_token_is_none_not_raise(bad_token):
@@ -310,6 +317,7 @@ def test_verifier_blank_tenant_refuses_typed():
 
 # --- current_tenant claim edges ----------------------------------------------------
 
+
 def _with_user(user, fn):
     from mcp.server.auth.middleware.auth_context import auth_context_var
 
@@ -323,8 +331,7 @@ def _with_user(user, fn):
 def _token_with_claims(claims):
     from mcp.server.auth.middleware.auth_context import AccessToken, AuthenticatedUser
 
-    return AuthenticatedUser(AccessToken(
-        token="t", client_id="acme", scopes=[], claims=claims))
+    return AuthenticatedUser(AccessToken(token="t", client_id="acme", scopes=[], claims=claims))
 
 
 @pytest.mark.parametrize("claim", [123, True, 1.5])
@@ -355,11 +362,18 @@ def test_current_tenant_wellformed_claim_passes():
 
 # --- live: tenant fencing + handler error surface ----------------------------------
 
-_INITIALIZE = json.dumps({
-    "jsonrpc": "2.0", "id": 1, "method": "initialize",
-    "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-               "clientInfo": {"name": "wiring-boundary", "version": "0"}},
-}).encode()
+_INITIALIZE = json.dumps(
+    {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "wiring-boundary", "version": "0"},
+        },
+    }
+).encode()
 
 
 def _free_port() -> int:
@@ -415,10 +429,12 @@ def fencing_server(tmp_path):
     """One real listener, two tenants, one recording store (module-style
     daemon thread; run_http has no stop handle)."""
     store = _FencingStore(tmp_path)
-    registry = TenantRegistry(keys=(
-        TenantKey(digest=hash_key("acme-key"), tenant="acme"),
-        TenantKey(digest=hash_key("beta-key"), tenant="beta"),
-    ))
+    registry = TenantRegistry(
+        keys=(
+            TenantKey(digest=hash_key("acme-key"), tenant="acme"),
+            TenantKey(digest=hash_key("beta-key"), tenant="beta"),
+        )
+    )
     port = _free_port()
     failures: list[BaseException] = []
 
@@ -464,16 +480,19 @@ def _init_session(port, headers):
     status, _, session_id = _raw(port, _INITIALIZE, headers)
     assert status == 200
     assert session_id
-    _raw(port, b'{"jsonrpc": "2.0", "method": "notifications/initialized"}',
-         headers, session=session_id)
+    _raw(port, b'{"jsonrpc": "2.0", "method": "notifications/initialized"}', headers, session=session_id)
     return session_id
 
 
 def _call_stats(port, headers, session_id):
-    body = json.dumps({
-        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-        "params": {"name": "stats", "arguments": {}},
-    }).encode()
+    body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "stats", "arguments": {}},
+        }
+    ).encode()
     return _raw(port, body, headers, session=session_id)
 
 
@@ -484,8 +503,7 @@ def test_live_tenant_fencing_over_http(fencing_server):
         session_id = _init_session(port, headers)
         status, payload, _ = _call_stats(port, headers, session_id)
         assert status == 200, payload[:300]
-        assert f'"tenant": "{expected}"'.encode() in payload.replace(b" ", b"") or \
-            expected.encode() in payload
+        assert f'"tenant": "{expected}"'.encode() in payload.replace(b" ", b"") or expected.encode() in payload
         assert store.seen_tenants[-1] == expected
     # anonymous never reaches a tool
     status, _, _ = _call_stats(port, _headers(), None)
