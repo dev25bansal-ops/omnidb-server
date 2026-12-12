@@ -504,3 +504,10 @@ impact-per-effort. Check items off as they land; note the commit.
   serve-http → stdio transport re-probe under typed-error regime.
   Held: `168128e` (+ this entry); CI 48903324944 in flight on `31cadfc`
   (monitor `br3plq9r3`).
+- [x] **Tick 54 (2026-12-12) — quiet tick; docs claims made durable.**
+  Both agents mid-task (round-15 consolidation; stdio re-probe). Test
+  recount from clean HEAD archive: 1,418 collected (125 added since the
+  tick-46 refresh); instead of another exact figure destined to stale,
+  README + COMPETITIVE_LANDSCAPE now claim “1,400+ tests” (`2b7f311`).
+  38-mutant claim re-checked against gate roster — no drift. Held:
+  `168128e`, `b6768cd`, `2b7f311` (+ this entry) pending CI 48903324944.
