@@ -1467,3 +1467,91 @@ def test_consolidation_after_close_fails_typed_and_reopen_converges(tmp_path):
     reopened.close()
     with pytest.raises(StoreError, match="closed"):
         consolidate.run_consolidation(reopened, hours=1e9)
+
+
+# -- round 16: backup_home close race + purge races ---------------------------
+#
+# backup_home's conn.backup runs under store.locked() (default refuse_closed
+# off): a backup that blocked on the lock while close() completed touched
+# the dead conn raw -- sqlite3.ProgrammingError escaped backup_home on an
+# already-closed store and in 20/20 barrier races vs close(). The fix opts
+# the backup call site into locked(refuse_closed=True) (typed OMN-005);
+# locked()'s default is unchanged for other callers. Purge probes came back
+# clean: purge is @_serialized and tombstone-aware, racing recall never saw
+# purged rows and fresh writes all survived.
+
+def test_backup_after_close_fails_typed_not_raw(tmp_path):
+    from omnidb_server.portability import backup_home
+
+    shock = make_store(tmp_path / "h-backup-closed")
+    shock.remember("backup closed probe")
+    shock.close()
+    with pytest.raises(StoreError, match="closed"):
+        backup_home(shock, tmp_path / "bk")
+
+
+def test_backup_racing_close_fails_typed_or_completes(tmp_path):
+    from omnidb_server.portability import backup_home
+
+    home = tmp_path / "h-backup-race"
+    shock = make_store(home)
+    for i in range(8):
+        shock.remember(f"backup race {i} bra{i}")
+    dest = tmp_path / "bk-race"
+
+    def backup_once():
+        return backup_home(shock, dest)
+
+    errors = _run_concurrently([backup_once, shock.close])
+    # Either the backup completed under the lock before close, or it failed
+    # typed (store is closed). A raw sqlite3 error is the defect.
+    assert all(name == "StoreError" for name, _msg in errors)
+    shock.close()  # exactly-once no-op if the racing close won
+    snapshots = sorted(dest.glob("snapshot-*")) if dest.exists() else []
+    if snapshots:
+        restored = make_store(snapshots[-1])
+        assert restored.stats()["live"] >= 8
+        restored.close()
+
+
+def test_purge_racing_recall_and_writes_no_resurrection(tmp_path):
+    shock = make_store(tmp_path / "h-purge-race")
+    for i in range(30):
+        shock.remember(f"purge race keep {i} token{i}")
+    victims = [shock.remember(f"victim {i} doomed{i}")["id"] for i in range(10)]
+    for v in victims:
+        shock.forget(v)
+    seen_victims = []
+    written = []
+    lock = threading.Lock()
+
+    def purger():
+        return shock.purge()
+
+    def reader():
+        for _ in range(30):
+            hits = shock.recall("victim doomed", k=20)
+            with lock:
+                seen_victims.extend(h["id"] for h in hits if h["id"] in victims)
+
+    def writer():
+        for i in range(15):
+            with lock:
+                written.append(shock.remember(f"fresh write {i} fresh{i}")["id"])
+
+    errors = _run_concurrently([purger, reader, writer])
+    assert errors == []
+    assert seen_victims == []  # tombstoned rows never served, purge or not
+    assert len(written) == 15
+    shock.close()
+
+    reopened = make_store(tmp_path / "h-purge-race")
+    ph = ",".join("?" * len(victims))
+    gone = reopened.conn.execute(
+        f"SELECT COUNT(*) c FROM memories WHERE id IN ({ph})", victims
+    ).fetchone()["c"]
+    assert gone == 0  # purge state intact after reopen
+    assert all(reopened.get(w) is not None for w in written)
+    hits = reopened.recall("victim doomed", k=20)
+    assert [h["id"] for h in hits if h["id"] in victims] == []
+    reopened.close()
