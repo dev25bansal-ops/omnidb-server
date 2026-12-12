@@ -623,3 +623,28 @@ impact-per-effort. Check items off as they land; note the commit.
   on re-run, ruff clean. Re-tasked → rerank/fusion/tenant_schema
   boundary pass. Held batch (9 commits) still waits on import's
   lock-narrowing fix.
+- [x] **Tick 63 (2026-12-12) — round 16 verified; both agents found
+  ended mid-task and re-tasked in full.** Import round 16 accepted:
+  `5a1d20a` diff matches report (backup `locked(refuse_closed=True)`,
+  mkdir inside the locked section, system-temp staging), and the
+  wider claimed set re-run green on main session (hardening +
+  portability + foundation_v2 + issue_fixes + all three consolidation
+  suites, 100%). Session events showed both agents delivered final
+  reports then ended error_during_execution when the next briefs
+  arrived — the tick-60 lock-narrowing brief and the tick-62
+  internals brief were queued, never acted on. Confirmed in-tree:
+  `consolidate.py` (singular filename) still wraps the whole run in
+  `locked(refuse_closed=True)` across the LLM extraction call, and no
+  commits exist after `0e87f1f` for the internals pass. Re-sent both
+  briefs in full (delivered, turns started): import → three-phase
+  lock (snapshot under lock → release for extraction → re-acquire
+  with re-validation, exactly-once at the mark seam, dedup-pool
+  re-check, `refuse_closed` on both acquisitions) + deterministic
+  Event/barrier rewrite of `test_close_racing_flush_fails_typed`;
+  serve-http → its own probed defect list (apply_reranker output-
+  shape validation, fusion.rrf finite/typed weight+k gates,
+  fts_match_query non-str) with end-to-end pins through `store.query`.
+  Held batch now 10 commits over `8bc6bcd`; still unpushed — it would
+  fail CI on `test_llm_load_soak` until the lock narrowing lands and
+  verifies. Push + CI monitor on the new HEAD follow immediately
+  after.
