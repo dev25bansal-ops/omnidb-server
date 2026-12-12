@@ -611,3 +611,15 @@ impact-per-effort. Check items off as they land; note the commit.
   unwritable output among them) — pin→defect mapping confirmed real;
   full verification when its fix commits land. Held batch still waits
   on import's lock fix before pushing.
+- [x] **Tick 62 (2026-12-12) — bench harness sweep verified.**
+  Serve-http (`66ae8c7` pins 22-failed pre-fix, `858516e` fixes): both
+  retrieval harnesses tracebacked rc=1 on every dataset fault class
+  (longmemeval's was a cryptic substring sentinel); unwritable --out
+  tracebacked AFTER full runs; bogus embedder rc=1 raw. Now: operator-
+  class catches only (OSError family, JSON/shape errors, typed errors),
+  one-line exit 2 naming path/fault, no partial report files, F13
+  preserved (programming errors still propagate). Main-session
+  verified: boundary shape spot-checked in diff, 38 passed / 2 skipped
+  on re-run, ruff clean. Re-tasked → rerank/fusion/tenant_schema
+  boundary pass. Held batch (9 commits) still waits on import's
+  lock-narrowing fix.
