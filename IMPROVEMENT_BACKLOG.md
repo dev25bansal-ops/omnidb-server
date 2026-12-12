@@ -511,3 +511,21 @@ impact-per-effort. Check items off as they land; note the commit.
   README + COMPETITIVE_LANDSCAPE now claim “1,400+ tests” (`2b7f311`).
   38-mutant claim re-checked against gate roster — no drift. Held:
   `168128e`, `b6768cd`, `2b7f311` (+ this entry) pending CI 48903324944.
+- [x] **Tick 55 (2026-12-12) — CI 48903324944 failed on TWO independent
+  causes; one fixed, one flagged.** (1) Mutation gate: 78.4% (29/37) <
+  85% floor with `Unkillable: []` — zero countable survivors; 8 scoring
+  anchors (#02,03,04,08,11,12,13,14) had gone NOT_APPLICABLE when the
+  tick-47 sweep rewrote `float()`→`_finite_number()` and renamed locals
+  (`rrf_f`/`recency_w`/`freq_w`) in `scoring.final_score`. Re-anchored
+  (`b51c902`); verified statically 38/38 anchors match sources (gate
+  itself not run — agents active in tree; first-occurrence replace
+  still lands on `final_score`, not the `temporal_term` repeats).
+  (2) `test_run_http_retry_after_matches_bucket_math` got 400≠429 on
+  all 9 CI jobs but passes 3/3 locally: whole sequence ran in ~1.3ms in
+  CI; the hand-built 7th request (via raw `http.client`, unlike the 6
+  via `_raw_request`) is rejected at transport layer before the limiter
+  under CI's uvicorn. Flagged to serve-http with hypotheses + hardening
+  suggestion (build 7th via `_raw_request`, assert body in message).
+  Import committed round-15 pins (`a695b45`); serve-http committed stdio
+  pins (`c28525a`) — both reports pending verification next tick. Held
+  batch grows; push when next CI completes green.
