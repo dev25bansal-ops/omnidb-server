@@ -571,3 +571,16 @@ impact-per-effort. Check items off as they land; note the commit.
   `8998a42` (tests-only; snapshot-exclusion + reopen-convergence pins;
   supersede-mid-run deliberately unpinned under the lock — accepted,
   it would assert implementation not outcome).
+- [x] **Tick 59 (2026-12-12) — CLI typed-regime sweep verified.**
+  Serve-http (`8e956fa` pins, `e63d233` fix, `8bc6bcd` spelling): one
+  real defect — `consolidate --hours nan|inf|-inf` escaped cli.main's
+  handled tuple as a raw traceback from `run_consolidation`'s `int()`
+  math. Fixed at the dispatch seam with an isfinite gate → typed
+  OMN-002 (consolidate.py untouched). Lock-held split pinned per
+  command (7 read-only exit 0 / 11 owned exit 2), corrupt classes,
+  numerics layering (argparse vs store gates). Main-session verified:
+  diff reviewed, cli_ops 87 passed. Re-tasked → bench harness boundary
+  sweep (last un-probed user-facing surface). Import round-16 pins
+  committed (`c4dc8c1`), portability fix in flight. CI 48907237970 in
+  flight on `8bc6bcd` (monitor `bwbbyzia5`) — judges the hardened
+  Retry-After pin.
