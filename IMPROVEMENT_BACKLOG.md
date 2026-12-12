@@ -788,3 +788,21 @@ impact-per-effort. Check items off as they land; note the commit.
   self-consistent and does not depend on uncommitted agent work.
   Only known-red at HEAD remains the purge pin (import's fix in
   flight). Held batch plus this entry; push on import's landing.
+- [x] **Tick 68 (2026-12-12) — quiet tick; import nudged (push
+  blocked on its two test fixes); serve-http `AuthSettings` seam
+  confirmed structurally.** No new commits; both agents running.
+  Import: durability draft unchanged since tick 67 (451 lines,
+  mtime 10:28), purge reader still id-based, line 147 still
+  `llm.local` — priority nudge sent sequencing the two
+  `tests/test_hardening.py` fixes ahead of durability probes
+  (queued behind its running turn). Serve-http mid-probe on
+  `http_server.py`: bare-store injection reaches `uvicorn.run`
+  (detonates only inside a request), plus two open probes
+  (FastMCP `Settings` error e2e; banner-vs-bind). Main-session
+  structural confirmation for the first: `cli.main`'s handled
+  tuple lacks pydantic `ValidationError`, so an `AuthSettings`
+  refusal in `build_registry`/`run_http` escapes `serve-http` as
+  a raw traceback (rc=1) instead of exit 2 — lead + fix-home options
+  handed to serve-http as owner (translate in-module vs cli.py
+  tuple line for main session). No edits by main session (probe
+  ownership respected). Held batch: 9 commits + this entry.
