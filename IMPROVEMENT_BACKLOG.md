@@ -734,3 +734,24 @@ impact-per-effort. Check items off as they land; note the commit.
   (`f6c206c`, `101724f`, `d048eaa`) — push waits on import's pin
   fix + serve-http's llm fix, then bumps remote past `2ef4c97`
   with all fallouts closed in one run.
+- [x] **Tick 66 (2026-12-12) — serve-http `llm.py` pass verified;
+  import still mid-round-18; mutation anchors re-checked clean.**
+  Serve-http (`101724f` pins + `f5fb4cd` fix) verified on main
+  session: diff matches contract (blank=unset via `_normalize_field`
+  with ConfigError on non-str; present-but-invalid base URL refused
+  by reusing config's SEC-A3-05 `_validate_llm_base_url` at the
+  resolver seam — closes the direct-`Config(...)` smuggle path into
+  consolidation's outbound POST; `probe()` skips non-str/blank ids;
+  partial pair with autodetect off returned as-is, caller treats as
+  unconfigured). llm_boundary + llm_resolve + config_llm_url +
+  config_tenants_map + consolidation_contract green; ruff + mypy
+  clean. Re-tasked → `http_server.py` wiring boundary (startup
+  inputs, guard interplay/bypass check, HTTP error surface).
+  Import: running (Edit/Bash cycles) — purge-pin content fix +
+  crash-durability probes in flight (`tests/test_crash_durability.py`
+  untracked in tree). Main-session checks: mutation anchors 38/38
+  still apply after the tick-65 re-anchor; `scoring.py` worktree
+  hash = HEAD (`7b4d4b79…`), the git "modified" flag is stat-only
+  from agent writes (no content diff). Held batch: 5 commits over
+  `2ef4c97` — push waits on import's pin fix (purge content check)
+  landing; serve-http's http_server pins/fixes ride the same push.
