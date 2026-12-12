@@ -811,3 +811,15 @@ impact-per-effort. Check items off as they land; note the commit.
   store/body-cap/rate gates, build_registry home gate, verifier +
   tenant-claim refusals), mapping confirmed real on main-session
   re-run; fix half in its next turn. Held batch 11 commits.
+- [x] **Tick 69 (2026-12-12) — serve-http http fix in-tree green;
+  import active but the two blocking test fixes still unlanded —
+  firmer grace note sent.** Serve-http: `http_server.py` fix drafted
+  in-tree (+97/−5), agent reports all 60 pins green, adjacent sweep
+  running; commit expected next turn. Import: durability probes
+  demonstrably running (fresh /tmp probe files 10:48, test file
+  growing), but `test_hardening.py` untouched — purge reader still
+  id-based, line 147 still `llm.local`. Priority nudge from tick 68
+  queued unanswered behind its turn; tick-69 follow-up sets the
+  boundary: land the two specified edits this tick or main session
+  applies them mechanically and import owns diff review. Held
+  batch: 12 commits; push blocked on those two lines.
