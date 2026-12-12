@@ -774,3 +774,17 @@ impact-per-effort. Check items off as they land; note the commit.
   hostile base URL (`llm_used=True` on a schemeless endpoint) —
   now refused typed before any POST. Held batch: 7 commits over
   `2ef4c97`; push still waits on import's two test fixes.
+- [x] **Tick 67 (2026-12-12) — quiet tick; both agents mid-task.**
+  Import running (Bash probe cycles): crash-durability draft in
+  tree (451 lines, 13 tests), but neither CI-blocking test fix has
+  landed yet — purge reader still id-based (line 1558), line 147
+  still `llm.local`. Serve-http consumed the tick-66b ack; the
+  `http_server.py` wiring brief is next in its queue. Main-session
+  check (disjoint, archive-clean): `git archive HEAD` of the held
+  batch re-runs green across the 12 relevant suites (llm boundary/
+  resolve, config_llm_url, consolidation scope/tenant/contract,
+  consolidate, enhancements_p1, issue_fixes, audit_lead/
+  remediation, retrieval_internals) — the committed batch is
+  self-consistent and does not depend on uncommitted agent work.
+  Only known-red at HEAD remains the purge pin (import's fix in
+  flight). Held batch plus this entry; push on import's landing.
