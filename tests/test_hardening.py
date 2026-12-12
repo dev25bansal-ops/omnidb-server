@@ -1546,11 +1546,17 @@ def test_purge_racing_recall_and_writes_no_resurrection(tmp_path):
     shock.close()
 
     reopened = make_store(tmp_path / "h-purge-race")
-    ph = ",".join("?" * len(victims))
-    gone = reopened.conn.execute(
-        f"SELECT COUNT(*) c FROM memories WHERE id IN ({ph})", victims
+    # NOT "victim ids absent": purge hard-DELETES rows, and SQLite reuses
+    # freed ids for the racing writer's fresh rows (ids are not monotone
+    # across purge -- proven sequentially: purge [2,3,4] then remember
+    # reissues [2,3,4]). Check by content + tombstone flag instead.
+    doomed_left = reopened.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE content LIKE 'victim % doomed%'"
     ).fetchone()["c"]
-    assert gone == 0  # purge state intact after reopen
+    assert doomed_left == 0  # purge state intact after reopen
+    assert reopened.conn.execute(
+        "SELECT COUNT(*) c FROM memories WHERE deleted_ms IS NOT NULL"
+    ).fetchone()["c"] == 0
     assert all(reopened.get(w) is not None for w in written)
     hits = reopened.recall("victim doomed", k=20)
     assert [h["id"] for h in hits if h["id"] in victims] == []

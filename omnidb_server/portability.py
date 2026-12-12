@@ -72,17 +72,22 @@ def backup_home(store, dest: str | Path, keep: int = 3) -> dict:
     # microsecond stamp: fixed-width, sortable, collision-free for rapid runs
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
     target = dest / f"snapshot-{stamp}"
-    target.mkdir(parents=True, exist_ok=True)
 
-    fd, tmp_name = tempfile.mkstemp(dir=str(target), suffix=".db.tmp")
+    fd, tmp_name = tempfile.mkstemp(suffix=".db.tmp")
     os.close(fd)
     os.unlink(tmp_name)  # sqlite connect creates its own file
     try:
         dst = sqlite3.connect(tmp_name)
         try:
             # hold the store lock so an in-process writer cannot interleave;
-            # cross-process writers are safe (WAL readers don't block them)
-            with store.locked():
+            # cross-process writers are safe (WAL readers don't block them).
+            # refuse_closed (round 16): a backup that blocked here while
+            # close() completed would otherwise touch the dead conn raw
+            # (sqlite3.ProgrammingError) -- fail typed instead, BEFORE the
+            # snapshot dir exists below, so no empty snapshot-* husk is
+            # left for _rotate_snapshots to count as a real snapshot.
+            with store.locked(refuse_closed=True):
+                target.mkdir(parents=True, exist_ok=True)
                 store.conn.backup(dst)
             # AUDIT-I03: mark the snapshot inside the locked consistent cut:
             # a restore reconciles vectors from rows instead of trusting a
