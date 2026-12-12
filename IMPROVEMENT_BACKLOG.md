@@ -529,3 +529,24 @@ impact-per-effort. Check items off as they land; note the commit.
   Import committed round-15 pins (`a695b45`); serve-http committed stdio
   pins (`c28525a`) — both reports pending verification next tick. Held
   batch grows; push when next CI completes green.
+- [x] **Tick 56 (2026-12-12) — round 15 + stdio re-sweep verified; both
+  re-tasked.** Import round 15 (`a695b45` pins, `7f90238` fix): two
+  consolidation defects — racing runs duplicated facts (10 rows for 5
+  episodes; snapshot-before-mark interleaving) and a forgotten dedup
+  candidate aborted the run mid-loop (OMN-021, facts left unmarked →
+  duplicate re-distillation on retry). Fix: E_NOT_FOUND-scoped dedup
+  fallthrough + whole-run `store.locked(refuse_closed=True)` (new
+  `locked()` opt-in, post-acquire pattern from b9498ab; backup default
+  unchanged). Scope extension to consolidation.py accepted (seam is
+  genuinely there). Serve-http stdio (`c28525a`, pins only): all-12-tools
+  closed-store pin caught consolidate as the sole raw escape pre-fix —
+  import's fix closed it mid-task; pydantic coercion layer documented
+  ("2"/True/2.0 coerced to the named row; strict mode deferred as a
+  main-session decision); no stdio body cap (store cap refuses typed).
+  Serve-http also hardened its Retry-After pin (`90637c6`: shared
+  request builder, body in assert) for the CI-only 400. Main-session
+  verified: diffs reviewed, hardening+stdio+http-live all pass, ruff
+  clean. Re-tasked: import → round 16 (backup-under-close race,
+  purge∥recall, locked() caller audit); serve-http → CLI typed-regime
+  sweep (last un-re-swept boundary). CI 48905792508 in flight on
+  `4b3527a` (monitor `bljinhah2`).
