@@ -755,3 +755,22 @@ impact-per-effort. Check items off as they land; note the commit.
   from agent writes (no content diff). Held batch: 5 commits over
   `2ef4c97` — push waits on import's pin fix (purge content check)
   landing; serve-http's http_server pins/fixes ride the same push.
+- [x] **Tick 66b (2026-12-12) — llm-fix fallout swept: 8 fixture
+  failures from the new SEC-A3-05 resolver gate.** Serve-http's
+  report (crossed with tick 66's verification) flagged 9 tests in 8
+  files still using `llm_base_url="http://llm.local/v1"` — now
+  refused as cleartext-to-remote at `resolve_llm_config`. Main
+  session confirmed exactly that failure class (ConfigError
+  traceback; 8 FAILED across scope/tenant/consolidate/enhancements/
+  issue_fixes/audit_lead/audit_remediation — my tick-66 subset had
+  missed scope/tenant/enhancements/issue_fixes/audit). Mechanical
+  fix `a46680e`: `http://llm.local/v1` → `https://llm.example/v1`
+  in those 7 files, re-run green incl. `test_config_llm_url` (its
+  llm.local sites deliberately kept — they test the refusal) +
+  llm_boundary/resolve. `tests/test_hardening.py:147` site routed
+  to import with its purge-pin content fix. Headline defect
+  accepted: direct `Config(...)` construction previously POSTed
+  the Authorization header + episode transcript in cleartext to a
+  hostile base URL (`llm_used=True` on a schemeless endpoint) —
+  now refused typed before any POST. Held batch: 7 commits over
+  `2ef4c97`; push still waits on import's two test fixes.
