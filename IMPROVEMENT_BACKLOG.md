@@ -472,3 +472,15 @@ impact-per-effort. Check items off as they land; note the commit.
   re-tasked: HTTP transport re-sweep under the typed-error regime.
   Held: `7d2bd9b`, `569b3a7` (serve-http process pins), `b9498ab` (+ this
   entry) — push when CI monitor re-arms on the new HEAD.
+- [x] **Tick 52 (2026-12-12) — CI 48902150252 failed on mypy, not tests;
+  fixed (`6537f36`).** All 9 matrix jobs + mutation-gate red from one
+  error: `store.py:610 "RLock" has no attribute "_is_owned"` — the
+  checkpoint() call site sits in a typed method (the gate's identical
+  call at :204 is on an untyped receiver, never checked). Fix: shared
+  `_lock_owned_by_caller()` helper used by both sites. Same commit:
+  `_validate_texts` returns `list(texts)` — errors under local mypy
+  2.3.1 (CI pins 1.19.1 and was unaffected); honest under both.
+  Verified: `mypy omnidb_server/` clean (29 files), ruff clean,
+  hardening/embeddings/issue_fixes pass. Also this tick: process-
+  concurrency sweep verified (`569b3a7`, tests-only, 13 passed on
+  re-run); import confirmed aligned (round-15 brief is its live task).
